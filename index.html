@@ -401,8 +401,11 @@ function outline(){
 const canvas=$('map'),ctx=canvas.getContext('2d'),view=$('view'),area=$('area'),scroller=$('scroll');
 const layer=document.createElement('canvas'),lay=layer.getContext('2d');
 function redraw(){if(!queued){queued=true;requestAnimationFrame(draw)}}
+let covered=new Set(); // stations a transfer paints over, which need no hole
+const holesIn=r=>gapOf(r)?[...r.stops].filter(c=>!covered.has(c)).map(c=>c.split(',').map(v=>+v+.5)):[];
 function putLine(c,S,r,only){
-  if(r.style==='solid'&&!only){drawLine(c,S,r);return}
+  const holes=holesIn(r);
+  if(r.style==='solid'&&!only&&!holes.length){drawLine(c,S,r);return}
   const w=c.canvas.width,h=c.canvas.height,m=c.getTransform();
   if(layer.width!==w||layer.height!==h){layer.width=w;layer.height=h}
   lay.setTransform(1,0,0,1,0,0);lay.clearRect(0,0,w,h);lay.setTransform(m);
@@ -413,6 +416,11 @@ function putLine(c,S,r,only){
     sc.lineWidth=wide;sc.lineJoin='round';sc.lineCap='butt';sc.stroke(only.all);
     sc.beginPath();sc.arc(...only.mid,wide/2,0,7);sc.fill();
     lay.save();lay.setTransform(1,0,0,1,0,0);lay.globalCompositeOperation='destination-in';lay.drawImage(scratch,0,0);lay.restore();
+  }
+  if(holes.length){ // cut the line open around its stations, so whatever is beneath shows
+    lay.save();lay.globalCompositeOperation='destination-out';lay.fillStyle='#000';
+    for(const[x,y]of holes){lay.beginPath();blot(lay,r.shape,x,y,gapOf(r));lay.fill()}
+    lay.restore();
   }
   c.save();c.setTransform(1,0,0,1,0,0);c.drawImage(layer,0,0);c.restore();
 }
@@ -437,7 +445,7 @@ function draw(){
   if(tab==='names')drawNameGuides(ctx);
   if(tool==='stop'&&hover){
     const t=stopTarget(hover),c=t?.c;
-    if(t){ctx.globalAlpha=.6;stopAt(ctx,t.r,c,near.get(t.r));ctx.globalAlpha=1}
+    if(t){ctx.globalAlpha=.6;stopAt(ctx,t.r,c,near.get(t.r),'show');ctx.globalAlpha=1}
     if(t){ctx.strokeStyle='#111';ctx.lineWidth=1.5/cell;ctx.strokeRect(c[0],c[1],1,1)}
   }else if(tool&&tool!=='name'&&tool!=='text'&&hover){
     ctx.fillStyle=tool==='track'?pen().color:colors[tool]||colors.base;
@@ -461,6 +469,7 @@ function paintMap(ctx,size,grid){
   }
   drawNotes(ctx,true);
   const stack=stacked(),near=new Map(stack.map(r=>[r,neighbors(r)]));
+  covered=new Set(hubs.filter(h=>h.kind!=='outline').flatMap(h=>[...neighbors(h).keys()]));
   for(const r of stack){
     for(const c of r.dots){const[x,y]=c.split(',').map(Number);disc(ctx,x+.5,y+.5,r)}
     if(r.track.size)putLine(ctx,pathOf(r),r);
@@ -840,11 +849,20 @@ function drawLine(c,S,r){
   }
   c.restore();
 }
-// angle is the direction of the track at the stop, which tabs stick out from
-function drawStop(c,x,y,angle,r){
+const stopSize=r=>{const T=r.width/100;return{small:Math.max(.36,T*.7),large:Math.max(.7,T*1.25),square:Math.max(.55,T),diamond:Math.max(.75,T*1.35),tab:0}[r.shape]};
+// A matching stop that would otherwise vanish into its line gets a gap around it: the width of the opening, or 0.
+// Where the route has an outline, that goes around the stop instead.
+const gapOf=r=>{const T=r.width/100,d=stopSize(r);return r.match&&r.shape!=='tab'&&(T===1||d<=T)&&(!r.outline||r.outlineColor===r.color)?d:0};
+function blot(c,k,x,y,s){
+  if(k==='square')c.rect(x-s/2,y-s/2,s,s);
+  else if(k==='diamond'){c.moveTo(x,y-s/2);c.lineTo(x+s/2,y);c.lineTo(x,y+s/2);c.lineTo(x-s/2,y);c.closePath()}
+  else{c.moveTo(x+s/2,y);c.arc(x,y,s/2,0,7)}
+}
+// angle is the direction of the track at the stop, which tabs stick out from. The gap is already cut in the line,
+// except with gap 'cut', which opens it here, and 'show', which paints it for a stop that isn't placed yet.
+function drawStop(c,x,y,angle,r,gap){
   const T=r.width/100,k=r.shape;
-  let d={small:Math.max(.36,T*.7),large:Math.max(.7,T*1.25),square:Math.max(.55,T),diamond:Math.max(.75,T*1.35),tab:0}[k];
-  // a matching stop needs a white border where it would otherwise vanish into the line
+  let d=stopSize(r);
   let ring=r.match?(k!=='tab'&&(T===1||d<=T)?WHITE:null):r.ink===BLACK?WHITE:BLACK;
   const fill=r.match?r.color:r.ink,edge=k==='diamond'?1.4:1;let b=ring?Math.max(.045,d*.1):0;
   // a matching stop carries the route's outline around it, unless that is the line's own color and would hide it
@@ -858,14 +876,11 @@ function drawStop(c,x,y,angle,r){
     c.fillStyle=fill;c.fillRect(-wide/2,-root,wide,-(T/2-root+len));
     c.restore();
   }else{
-    const shape=s=>{
-      c.beginPath();
-      if(k==='square')c.rect(-s/2,-s/2,s,s);
-      else if(k==='diamond'){c.moveTo(0,-s/2);c.lineTo(s/2,0);c.lineTo(0,s/2);c.lineTo(-s/2,0);c.closePath()}
-      else c.arc(0,0,s/2,0,7);
-      c.fill();
-    };
-    if(ring){c.fillStyle=ring;shape(d)}
+    const shape=s=>{c.beginPath();blot(c,k,0,0,s);c.fill()};
+    if(gapOf(r)){
+      if(gap==='show'){c.fillStyle=colors.base;shape(d)}
+      else if(gap==='cut'){c.globalCompositeOperation='destination-out';c.fillStyle='#000';shape(d);c.globalCompositeOperation='source-over'}
+    }else if(ring){c.fillStyle=ring;shape(d)}
     c.fillStyle=fill;shape(d-2*b*edge);
   }
   const text=r.text.trim();
@@ -928,8 +943,12 @@ function placeStop(p){
 // always the center of the cell, turned to face the way the line is heading
 function disc(c,x,y,r){
   const R=r.width/200,dot=(q,f)=>{c.fillStyle=f;c.beginPath();c.arc(x,y,q,0,7);c.fill()};
+  c.save();
+  const open=gapOf(r),k=Math.floor(x)+','+Math.floor(y);
+  if(open&&r.stops.has(k)&&!covered.has(k)){c.beginPath();c.rect(x-2,y-2,4,4);blot(c,r.shape,x,y,open);c.clip('evenodd')}
   if(r.outline)dot(R+rim(r)/2,r.outlineColor);
   dot(R-rim(r)/2,r.color);
+  c.restore();
 }
 function heading(r,cell,m){
   const list=(m.get(''+cell)||[]).map(q=>q.split(',').map((v,i)=>v-cell[i])).map(([x,y])=>[x/Math.hypot(x,y),y/Math.hypot(x,y)]);
@@ -939,8 +958,8 @@ function heading(r,cell,m){
   if(angle>Math.PI/2+1e-6)angle-=Math.PI;else if(angle<=-Math.PI/2+1e-6)angle+=Math.PI;
   return angle;
 }
-function stopAt(c,r,cell,m){
-  drawStop(c,cell[0]+.5,cell[1]+.5,heading(r,cell,m),r);
+function stopAt(c,r,cell,m,gap){
+  drawStop(c,cell[0]+.5,cell[1]+.5,heading(r,cell,m),r,gap);
 }
 function settle(r){
   for(const k of r.track)for(const c of ends(k))r.dots.delete(''+c);
@@ -1158,7 +1177,7 @@ function show(){
   for(const b of box.querySelectorAll('[data-k]')){
     const k=b.dataset.k,v=b.dataset.v;b.setAttribute('aria-pressed',r[k]===v);
     if(k==='style')onto(b.firstChild,20,(c,w,h)=>{const p=shape([{pts:[[.4,h/2],[w-.4,h/2]]}]);drawLine(c,p,{...r,style:v,width:50,outline:false})});
-    if(k==='shape')onto(b.firstChild,24,(c,w,h)=>{const q={...r,shape:v,width:37.5,outline:false,style:'solid',text:''},y=h/2+(v==='tab'?.15:0);drawLine(c,shape([{pts:[[.4,y],[w-.4,y]]}]),q);drawStop(c,w/2,y,0,q)});
+    if(k==='shape')onto(b.firstChild,24,(c,w,h)=>{const q={...r,shape:v,width:37.5,outline:false,style:'solid',text:''},y=h/2+(v==='tab'?.15:0);drawLine(c,shape([{pts:[[.4,y],[w-.4,y]]}]),q);drawStop(c,w/2,y,0,q,'cut')});
   }
   // shrink the sample only when a thick line with big stations wouldn't fit
   const T=r.width/100,o=rim(r),side=Math.max(.4,T*.7+o*1.4),top=r.shape==='tab'?T/2+Math.max(.3,T*.6)+Math.max(o,.05):side;
@@ -1166,7 +1185,7 @@ function show(){
     const m=w/2,mid=(h+top-side)/2,t=mid-.7,b=mid+.7;
 const p=shape([{pts:[[.6,t],[m-.7,t],[m+.7,b],[w-.6,b]]}]);
     drawLine(c,p,r);
-    drawStop(c,1.4,t,0,r);drawStop(c,m,mid,Math.PI/4,r);drawStop(c,w-1.4,b,0,r);
+    drawStop(c,1.4,t,0,r,'cut');drawStop(c,m,mid,Math.PI/4,r,'cut');drawStop(c,w-1.4,b,0,r,'cut');
   });
 }
 $('add').onclick=()=>{
@@ -1298,7 +1317,7 @@ function showHub(){
     c.translate((w-5)/2,t/2-.5);
     const lines=[[0,'#e1251b'],[1,'#1c5fc4'],[4,'#2a8a4a']].map(([x,color],i)=>({...fresh(i+1),x,color,shape:'large',match:true,text:''+(i+1),width:37.5}));
     for(const r of lines)drawLine(c,shape([{pts:[[r.x+.5,-3],[r.x+.5,4]]}],'butt'),r);
-    if(hollow)for(const r of lines)drawStop(c,r.x+.5,.5,Math.PI/2,r);
+    if(hollow)for(const r of lines)drawStop(c,r.x+.5,.5,Math.PI/2,r,'cut');
     drawHub(c,{...h,track:new Set(['0,0,0','1,0,0','2,0,0','3,0,0']),dots:new Set()},k=>lines.find(r=>r.x+',0'===k));
   });
 }

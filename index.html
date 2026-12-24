@@ -111,7 +111,8 @@ dialog h2{margin:0 0 12px;font-size:18px;line-height:1.2}
 #m-foot{display:grid;grid-template-columns:1fr 1fr;gap:8px}#m-new{height:44px;border:1px solid var(--ink);border-radius:4px;background:var(--ink);color:var(--page);font-weight:600}#m-say:empty{display:none}#m-say{margin:0 0 12px;font-size:14px}
 #toast{position:fixed;z-index:5;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);width:max-content;max-width:calc(100vw - 32px);display:flex;align-items:center;gap:12px;padding:8px 8px 8px 16px;border-radius:8px;background:#111;color:#fff;box-shadow:0 8px 28px #0005;font-size:15px}
 #toast button{flex:none;min-height:44px;padding:0 14px;border:1px solid #777;border-radius:4px;background:#111;color:#fff;font-weight:600}#toast #t-act{background:#fff;color:#111;border-color:#fff}
-#pens canvas{flex:none;width:44px;height:26px}
+#pens canvas,#d-pick canvas{flex:none;width:44px;height:26px}
+#d-bar{display:none}#d-more{display:contents}
 #pens h3{margin:4px 0 0;font-size:14px;font-weight:600}
 #pens span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #pens button[aria-pressed=true]{background:var(--page);color:var(--ink);outline:3px solid var(--ink);outline-offset:-2px}
@@ -159,7 +160,12 @@ details[open]>summary::after{transform:rotate(225deg);margin-top:4px}
 .dims,.menu p,.menu .more{grid-column:1/-1}.menu .more{order:1;grid-template-columns:auto auto 1fr;gap:14px}.menu .check{gap:8px}.menu p{order:2}#files{grid-column:1/-1;order:1}
 .dims label{display:flex;align-items:center;gap:8px}.dims input{margin:0}
 .kinds{grid-template-columns:1fr 1fr;align-content:center}
-.kinds kbd{display:none}#pens{align-content:start;grid-template-columns:minmax(0,1fr)}#drawing{grid-template-columns:minmax(0,1fr) auto;gap:10px}#drawing .tools,#drawing .clears,#none{grid-column:1/-1}.tools{grid-template-columns:repeat(3,1fr) auto}.tools .check{grid-column:auto;margin-left:4px}.clears{grid-template-columns:1fr 1fr}.kinds button{padding:0 8px;gap:6px}
+.kinds kbd{display:none}#pens{align-content:start;grid-template-columns:minmax(0,1fr)}#drawing{position:relative;z-index:3;overflow:visible;grid-template-columns:minmax(0,1fr);gap:8px;padding:10px 12px}
+#d-bar{display:grid;grid-template-columns:minmax(0,1fr) 52px;gap:6px}#d-bar button{height:44px;border:1px solid var(--line);border-radius:4px;background:var(--page);font-weight:600}
+#d-pick{display:flex;align-items:center;gap:10px;padding:0 12px;text-align:left}#d-pick span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#d-pick svg{flex:none;width:20px;fill:none;stroke:currentColor;stroke-width:2.5;transition:transform .15s}#d-pick[aria-expanded=true] svg{transform:rotate(180deg)}
+#d-dots{font-size:22px;line-height:1}#d-bar button[aria-expanded=true],#d-bar button:active,#drawing .tools button:active{background:color-mix(in srgb,var(--ink) 10%,var(--page))}
+#drawing>#pens,#drawing>#d-more{display:none;position:absolute;left:12px;right:12px;top:calc(100% - 4px);max-height:min(56vh,440px);overflow-y:auto;overscroll-behavior:contain;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--page);box-shadow:0 10px 28px #0004}
+#drawing[data-open=pens]>#pens{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}#drawing[data-open=more]>#d-more{display:grid;gap:12px}#pens h3{grid-column:1/-1}.tools{grid-template-columns:repeat(3,1fr) auto}.tools .check{grid-column:auto;margin-left:4px}.clears{grid-template-columns:1fr 1fr}.kinds button{padding:0 8px;gap:6px}
 .pad{grid-template-columns:repeat(3,40px);grid-template-rows:repeat(3,40px)}.pad button{width:40px;height:40px}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -212,7 +218,9 @@ details[open]>summary::after{transform:rotate(225deg);margin-top:4px}
   <div id="drawing" class="menu" role="tabpanel" aria-labelledby="tab-draw" hidden>
     <p id="none">Add a route in the ROUTES tab or a transfer style in the TRANSFERS tab, then draw it here.</p>
     <div class="tools pair"><button data-m="track">Draw</button><button data-m="stop">Station</button><button data-m="untrack">Erase</button><label class="check"><input id="d-guide" type="checkbox">Guide</label></div>
+    <div id="d-bar"><button id="d-pick" aria-expanded="false" aria-controls="pens"><canvas></canvas><span></span><svg viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></svg></button><button id="d-dots" aria-expanded="false" aria-controls="d-more" aria-label="Move or clear lines">⋯</button></div>
     <div id="pens" class="kinds" role="group" aria-label="Route or transfer to draw"></div>
+    <div id="d-more">
     <div class="pad" role="group" aria-label="Shift routes and stations">
       <button data-go="up" aria-label="Shift up"><svg viewBox="0 0 24 24"><path d="M12 21V4M5 11l7-7 7 7"/></svg></button>
       <button data-go="left" aria-label="Shift left"><svg viewBox="0 0 24 24"><path d="M21 12H4M11 5l-7 7 7 7"/></svg></button>
@@ -220,6 +228,7 @@ details[open]>summary::after{transform:rotate(225deg);margin-top:4px}
       <button data-go="down" aria-label="Shift down"><svg viewBox="0 0 24 24"><path d="M12 3v17M5 13l7 7 7-7"/></svg></button>
     </div>
     <div class="clears"><button class="del" id="clear-stops">Clear stations</button><button class="del" id="clear-all">Clear all</button></div>
+    </div>
   </div>
   <div id="names" class="menu" role="tabpanel" aria-labelledby="tab-names" hidden>
     <p id="n-status" role="status"></p>
@@ -1036,7 +1045,8 @@ const isHub=r=>hubs.includes(r);
 const pen=()=>[...routes,...hubs].find(r=>r.id===penId)||routes[0]||hubs[0]; // the route being drawn
 const arm=()=>pick(tab==='names'?'name':tab==='text'?'text':tab==='draw'&&pen()?'track':null);
 function listPens(){
-  const has=!!pen();$('none').hidden=has;$('pens').hidden=!has;for(const c of['.tools','.pad','.clears'])$('drawing').querySelector(c).hidden=!has;
+  unfold(null);
+  const has=!!pen();$('none').hidden=has;$('pens').hidden=!has;for(const c of['.tools','.pad','.clears'])$('drawing').querySelector(c).hidden=!has;$('d-bar').hidden=!has;
   $('d-guide').checked=$('guide').checked;
   $('pens').innerHTML='';
   for(const r of[...routes,...hubs]){
@@ -1046,15 +1056,34 @@ function listPens(){
     b.onclick=()=>{
       penId=r.id;for(const x of $('pens').querySelectorAll('button'))x.setAttribute('aria-pressed',x===b);
       if(!tool||(isHub(r)&&tool==='stop'))pick('track');redraw();keep();
+      facePen();unfold(null);
     };
     $('pens').append(b);
-    onto(b.firstChild,20,(c,w,h)=>{
-      if(!isHub(r)){drawLine(c,shape([{pts:[[.5,h/2],[w-.5,h/2]]}]),r);return}
-      if(r.kind==='outline')b.firstChild.style.background=colors.base;
-      c.translate(w/2-1,h/2-.5);drawHub(c,{...r,linkSize:Math.min(r.linkSize,125),size:Math.min(r.size,100),track:new Set(['0,0,0']),dots:new Set()},()=>({text:''}));
-    });
+    penSample(b.firstChild,r);
   }
+  facePen();
 }
+const penName=r=>r.name.trim()||(isHub(r)?'Unnamed transfer':'Unnamed route');
+function penSample(el,r){
+  onto(el,20,(c,w,h)=>{
+    el.style.background=isHub(r)&&r.kind==='outline'?colors.base:'';
+    if(!isHub(r)){drawLine(c,shape([{pts:[[.5,h/2],[w-.5,h/2]]}]),r);return}
+    c.translate(w/2-1,h/2-.5);drawHub(c,{...r,linkSize:Math.min(r.linkSize,125),size:Math.min(r.size,100),track:new Set(['0,0,0']),dots:new Set()},()=>({text:''}));
+  });
+}
+// On a phone the routes and the move and clear buttons fold away, so the map gets the room
+function facePen(){const r=pen();if(!r||!$('d-pick').offsetWidth)return;$('d-pick').querySelector('span').textContent=penName(r);penSample($('d-pick').querySelector('canvas'),r)}
+function unfold(what){
+  $('drawing').dataset.open=what||'';$('d-pick').setAttribute('aria-expanded',what==='pens');$('d-dots').setAttribute('aria-expanded',what==='more');
+  if(what!=='pens')return;
+  const all=[...$('pens').querySelectorAll('button')];[...routes,...hubs].forEach((r,i)=>penSample(all[i].firstChild,r)); // samples can only be drawn while they show
+  const on=$('pens').querySelector('[aria-pressed=true]');if(on)$('pens').scrollTop=on.offsetTop-$('pens').clientHeight/2+22;
+}
+$('d-pick').onclick=()=>unfold($('drawing').dataset.open==='pens'?null:'pens');
+$('d-dots').onclick=()=>unfold($('drawing').dataset.open==='more'?null:'more');
+addEventListener('pointerdown',e=>{if(!$('drawing').dataset.open||e.target.closest('#pens,#d-more,#d-bar'))return;unfold(null);if(e.target.closest('#view')){e.stopPropagation();e.preventDefault()}},true); // a tap on the map only closes the list
+addEventListener('keydown',e=>{if(e.key==='Escape')unfold(null)});
+addEventListener('resize',()=>{if(tab==='draw')facePen()});
 for(const b of document.querySelectorAll('[data-m]'))b.onclick=()=>pick(tool===b.dataset.m?null:b.dataset.m);
 twice($('clear-stops'),'Clear stations?',()=>{for(const r of routes)r.stops.clear();pruneNames();redraw();keep()});
 twice($('clear-all'),'Clear everything?',()=>{for(const r of[...routes,...hubs]){r.track.clear();r.dots.clear();settle(r)}pruneNames()});

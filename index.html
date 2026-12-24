@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="AbbaMetro">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#111111">
 <meta name="description" content="Draw your own subway maps. Works offline.">
 <style>
@@ -20,16 +20,16 @@
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-html,body{height:100%}
+html,body{height:100%;overscroll-behavior:none}html.under,html.under body{height:100vh}
 body{margin:0;display:flex;flex-direction:column;background:var(--page);color:var(--ink);font:16px/1.4 Archivo,Helvetica,Arial,sans-serif}
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer;touch-action:manipulation}
 :focus-visible{outline:3px solid var(--focus);outline-offset:1px}
-[role=tablist]{flex:none;display:flex;gap:4px;overflow-x:auto;background:var(--bar);padding:calc(8px + env(safe-area-inset-top)) 16px 0}
+[role=tablist]{flex:none;position:sticky;top:0;z-index:1;display:flex;gap:4px;overflow-x:auto;background:var(--bar);padding:calc(8px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) 0 calc(16px + env(safe-area-inset-left))}
 [role=tab]{flex:none;min-height:44px;padding:0 24px;border:0;border-radius:6px 6px 0 0;background:transparent;color:var(--tab);font-weight:700}
 [role=tab][aria-selected=true]{background:var(--page);color:var(--ink)}
 [role=tab]:focus-visible{outline-offset:-5px}
-.work{flex:1;min-height:0;display:grid;grid-template-columns:232px minmax(0,1fr)}
+.work{flex:1;min-height:0;padding:0 env(safe-area-inset-right) 0 env(safe-area-inset-left);display:grid;grid-template-columns:232px minmax(0,1fr)}
 .work.wide{grid-template-columns:304px minmax(0,1fr)}
 [hidden]{display:none!important}
 .menu{padding:16px;overflow-y:auto;display:grid;gap:16px;align-content:start}
@@ -153,7 +153,7 @@ details[open]>summary::after{transform:rotate(225deg);margin-top:4px}
 .edit small{font-size:14px;color:var(--soft)}
 @media(max-width:620px){
 #n-place{grid-template-columns:auto minmax(0,1fr);gap:16px}
-[role=tablist]{gap:2px;padding:8px 8px 0}[role=tab]{padding:0 4px;font-size:14px}
+[role=tablist]{gap:2px;padding-left:8px;padding-right:8px}[role=tab]{padding:0 4px;font-size:14px}
 .work,.work.wide{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}.work.long{grid-template-rows:fit-content(50%) minmax(0,1fr)}.work.wide{grid-template-rows:minmax(0,1fr)}.work.wide #view{display:none}
 #menu{grid-template-columns:minmax(0,1fr) auto;gap:10px}.menu{padding:12px 16px}
 .dims,.menu p,.menu .more{grid-column:1/-1}.menu .more{order:1;grid-template-columns:auto auto 1fr;gap:14px}.menu .check{gap:8px}.menu p{order:2}#files{grid-column:1/-1;order:1}
@@ -1974,6 +1974,12 @@ function toast(text,label,act,no=()=>{}){
   $('toast').firstChild.textContent=text;$('t-act').textContent=label;$('toast').hidden=false;$('t-no').hidden=label==='OK';
   $('t-act').onclick=()=>{$('toast').hidden=true;act()};$('t-no').onclick=()=>{$('toast').hidden=true;no()};
 }
+// An iPhone app drawn behind the clock is laid out one status bar short, so it asks for the whole screen instead
+function fitScreen(){
+  const p=document.createElement('div');p.style.cssText='position:fixed;visibility:hidden;height:env(safe-area-inset-top)';document.body.append(p);
+  document.documentElement.classList.toggle('under',!!navigator.standalone&&p.offsetHeight>0);p.remove();
+}
+fitScreen();addEventListener('resize',fitScreen);
 function appStart(){
   getShelf.then(()=>shelve(state()));
   if(!document.querySelector('link[rel=manifest]')||!('serviceWorker'in navigator))return; // only the installable copy has these

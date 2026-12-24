@@ -12,7 +12,7 @@ head = '''<link rel="stylesheet" href="fonts/archivo.css">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="AbbaMetro">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#111111">
 <meta name="description" content="Draw your own subway maps. Works offline.">'''
 page = page[:start] + head + page[end:]

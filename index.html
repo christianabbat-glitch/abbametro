@@ -1,0 +1,1996 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>AbbaMetro</title>
+<meta name="claude:search" content="A subway map maker in progress. Its MAP tab sets the map's height, width and colors, paints water and parks cell by cell or with a bigger brush, with smooth sloped edges, draws straight guided lines, clears the map, and shifts them with a four-way arrow pad. Its ROUTES tab adds routes, each with a name, color, line style, thickness, outline, station shape and short stop text, shown on a live sample. Its TRANSFERS tab adds interchange styles in the same way: one shared bubble, overlapping bubbles, linked or merged, or a plain outline, with a thin connector between stations. Its DRAW tab lays the chosen route on the map by dragging or clicking cell by cell, places stations on it, names them in a NAMES tab that finds each name the most open spot, and shifts routes with its own arrow pad. Its TEXT tab places styled text such as borough names, water names and notes. Maps can be saved to a file and opened again. A black tab bar sits above a side menu and the map. Also known as a metro map or transit diagram editor.">
+<link rel="stylesheet" href="fonts/archivo.css">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="AbbaMetro">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#111111">
+<meta name="description" content="Draw your own subway maps. Works offline.">
+<style>
+:root{color-scheme:light dark;--page:light-dark(#fff,#1b1b1d);--ink:light-dark(#111,#f3f3f3);--soft:light-dark(#595959,#b5b5b8);--line:light-dark(#c4c4c4,#55555a);--desk:light-dark(#dcdddd,#2b2b2e);--bar:#111;--tab:#c9c9c9;--focus:light-dark(#0a63c9,#6db3ff)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;display:flex;flex-direction:column;background:var(--page);color:var(--ink);font:16px/1.4 Archivo,Helvetica,Arial,sans-serif}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;touch-action:manipulation}
+:focus-visible{outline:3px solid var(--focus);outline-offset:1px}
+[role=tablist]{flex:none;display:flex;gap:4px;overflow-x:auto;background:var(--bar);padding:calc(8px + env(safe-area-inset-top)) 16px 0}
+[role=tab]{flex:none;min-height:44px;padding:0 24px;border:0;border-radius:6px 6px 0 0;background:transparent;color:var(--tab);font-weight:700}
+[role=tab][aria-selected=true]{background:var(--page);color:var(--ink)}
+[role=tab]:focus-visible{outline-offset:-5px}
+.work{flex:1;min-height:0;display:grid;grid-template-columns:232px minmax(0,1fr)}
+.work.wide{grid-template-columns:304px minmax(0,1fr)}
+[hidden]{display:none!important}
+.menu{padding:16px;overflow-y:auto;display:grid;gap:16px;align-content:start}
+.menu input,dialog input:not([type=range]),dialog select{width:100%;height:44px;padding:0 10px;border:1px solid var(--line);border-radius:4px;background:var(--page)}
+.dims{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+label{display:block;font-size:14px;font-weight:600}
+label input,label select{font-weight:400;font-size:16px;margin-top:4px}
+.kinds{display:grid;gap:6px}
+.kinds button{display:flex;align-items:center;gap:10px;height:44px;padding:0 10px;border:1px solid var(--line);border-radius:4px;background:var(--page);font-weight:600;text-align:left;user-select:none;-webkit-user-select:none}
+.kinds button[aria-pressed=true]{background:var(--ink);color:var(--page);border-color:var(--ink)}
+.kinds i{flex:none;width:24px;height:24px;border-radius:3px;border:1px solid #888}
+.kinds kbd{margin-left:auto;font:400 14px Archivo,Helvetica,Arial,sans-serif;opacity:.75}
+.menu .more{display:grid;gap:6px}#brushrow input{display:block}
+.menu .check{display:flex;align-items:center;gap:10px;min-height:44px;font-size:16px;cursor:pointer}
+.menu .check input{width:22px;height:22px;margin:0;accent-color:var(--ink)}
+#clear,.del{height:44px;padding:0 10px;border:1px solid var(--line);border-radius:4px;background:var(--page);font-weight:600}
+.menu button.sure{background:#b3141b;border-color:#b3141b;color:#fff}
+.menu p{margin:0;font-size:14px;color:var(--soft)}
+.pad{display:grid;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(3,44px);gap:2px;justify-content:center}
+.pad button,#zoom button{display:grid;place-items:center;width:44px;height:44px;border:1px solid var(--line);border-radius:4px;background:var(--page);padding:0}
+.pad button:active,#zoom button:active{background:var(--ink);color:var(--page)}
+.pad svg,#zoom svg{width:22px;fill:none;stroke:currentColor;stroke-width:2.5}
+[data-go=up]{grid-area:1/2}[data-go=left]{grid-area:2/1}[data-go=right]{grid-area:2/3}[data-go=down]{grid-area:3/2}
+#view{position:relative;background:var(--desk);overflow:hidden}
+#view canvas{position:absolute;inset:0;width:100%;height:100%}
+#scroll{position:absolute;inset:0;overflow:auto;display:flex;padding:16px 16px 72px}
+#view{touch-action:pan-x pan-y}#area{flex:none;margin:auto;user-select:none;-webkit-user-select:none}
+#zoom{position:absolute;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));display:flex;gap:4px}
+#zoom button{font-weight:600;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}#zoom button:disabled{color:var(--line);background:var(--page);cursor:default}#cr{margin-right:8px}
+dialog{width:304px;max-width:calc(100vw - 32px);border:1px solid var(--line);border-radius:8px;background:var(--page);color:var(--ink);padding:16px;box-shadow:0 8px 28px #0005}
+dialog::backdrop{background:transparent}
+#exporter p{margin:8px 0 14px;font-size:14px;color:var(--soft)}#exporter #e-say:empty{display:none}#exporter #e-say{color:var(--ink)}
+#e-go{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}#e-go button{min-height:48px;border:1px solid var(--line);border-radius:4px;background:var(--page);font-size:16px;font-weight:600}
+#e-go #e-photo{grid-column:1/-1;background:var(--ink);color:var(--page);border-color:var(--ink)}#e-go button:disabled{opacity:.4;cursor:default}#e-close{width:100%}
+dialog h2{margin:0 0 12px;font-size:18px;line-height:1.2}
+#sv{position:relative;height:160px;border-radius:4px;touch-action:none;cursor:crosshair}
+#dot{position:absolute;width:18px;height:18px;margin:-9px;border:3px solid #fff;border-radius:50%;box-shadow:0 0 0 1px #000;pointer-events:none}
+#hue{appearance:none;-webkit-appearance:none;width:100%;height:24px;margin:12px 0;border-radius:4px;background:linear-gradient(90deg,red,#ff0,lime,cyan,blue,#f0f,red)}
+#hue::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:30px;border:3px solid #fff;border-radius:4px;box-shadow:0 0 0 1px #000;background:transparent}
+#hue::-moz-range-thumb{width:8px;height:24px;border:3px solid #fff;border-radius:4px;box-shadow:0 0 0 1px #000;background:transparent}
+#fields{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;margin:10px 0 16px}
+.acts{display:flex;gap:8px}
+.acts button{flex:1;height:44px;border:1px solid var(--line);border-radius:4px;background:var(--page);font-weight:600}
+.acts #ok{background:var(--ink);color:var(--page)}
+.list{display:grid;gap:8px}
+.list:empty{display:none}
+.add{height:52px;border:2px dashed var(--line);border-radius:4px;background:var(--page);display:grid;place-items:center}
+.add svg{width:26px;stroke:currentColor;stroke-width:2.5}
+.route{border:1px solid var(--line);border-radius:4px}
+.route>button{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:0 12px;border:0;background:none;font-weight:600;text-align:left}
+.route>button span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.route>button i{flex:none;width:28px;height:12px;border-radius:2px;border:1px solid #8888}
+.route>button svg{flex:none;width:18px;fill:none;stroke:currentColor;stroke-width:2.5}
+.route>button[aria-expanded=true] svg{transform:rotate(180deg)}
+.edit{display:grid;gap:14px;padding:4px 12px 12px}
+.edit canvas{display:block;width:100%}
+#sample,#t-sample{height:128px;border:1px solid var(--line);border-radius:4px}
+.edit section{border:0;border-top:1px solid var(--line);margin:0;padding:12px 0 0;display:grid;gap:10px}
+.edit h3{margin:0;font-size:16px;font-weight:700}
+.opts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.opts.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.opts button,.pair button,.hue{border:1px solid var(--line);border-radius:4px;background:var(--page);min-height:44px;padding:4px;font-size:14px}
+.opts button canvas{height:26px;margin-bottom:2px}
+.opts [aria-pressed=true],.pair [aria-pressed=true]{outline:3px solid var(--ink);outline-offset:-2px;font-weight:700}
+.opts :focus-visible,.pair :focus-visible{outline:3px solid var(--focus);outline-offset:1px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.tools{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.tools .check{grid-column:1/-1}
+.clears{display:grid;gap:6px}
+#maps{width:420px}#m-list{display:grid;gap:8px;max-height:min(52vh,460px);overflow-y:auto;margin:0 -4px 12px;padding:4px}
+#maps h3{margin:10px 0 0;font-size:14px;font-weight:600;color:var(--soft)}
+.map{border:1px solid var(--line);border-radius:4px}.map.now{box-shadow:inset 0 0 0 2px var(--ink)}
+.map>div:first-child{display:flex}.map .go{flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:8px;border:0;background:none;text-align:left}
+.map img,.map .go i{flex:none;width:56px;height:56px;object-fit:contain;background:var(--desk);border-radius:3px}
+.map .go span{min-width:0}.map b,.map small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.map small{font-size:13px;color:var(--soft)}
+.map .dots{flex:none;width:48px;border:0;background:none;font-weight:700;font-size:20px}
+.map .acts2{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:0 8px 8px}.map input{grid-column:1/-1}
+.map .acts2 button{min-height:44px;border:1px solid var(--line);border-radius:4px;background:var(--page);font-weight:600}
+.map .acts2 .sure{background:#b3141b;border-color:#b3141b;color:#fff}
+#m-foot{display:grid;grid-template-columns:1fr 1fr;gap:8px}#m-new{height:44px;border:1px solid var(--ink);border-radius:4px;background:var(--ink);color:var(--page);font-weight:600}#m-say:empty{display:none}#m-say{margin:0 0 12px;font-size:14px}
+#toast{position:fixed;z-index:5;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);width:max-content;max-width:calc(100vw - 32px);display:flex;align-items:center;gap:12px;padding:8px 8px 8px 16px;border-radius:8px;background:#111;color:#fff;box-shadow:0 8px 28px #0005;font-size:15px}
+#toast button{flex:none;min-height:44px;padding:0 14px;border:1px solid #777;border-radius:4px;background:#111;color:#fff;font-weight:600}#toast #t-act{background:#fff;color:#111;border-color:#fff}
+#pens canvas{flex:none;width:44px;height:26px}
+#pens h3{margin:4px 0 0;font-size:14px;font-weight:600}
+#pens span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#pens button[aria-pressed=true]{background:var(--page);color:var(--ink);outline:3px solid var(--ink);outline-offset:-2px}
+#x-edit,#x-new,#text details>div,#n-edit,#n-style>div{display:grid;gap:10px}
+.menu textarea{display:block;width:100%;margin-top:4px;padding:8px 10px;border:1px solid var(--line);border-radius:4px;background:var(--page);color:inherit;font:16px/1.35 Archivo,Helvetica,Arial,sans-serif;resize:vertical}
+.menu select{width:100%;height:44px;padding:0 10px;border:1px solid var(--line);border-radius:4px;background:var(--page)}
+.pair.one{grid-auto-flow:column;grid-template-columns:none;grid-auto-columns:minmax(0,1fr)}
+#n-place{display:grid;gap:12px}
+#n-place h3{margin:0 0 6px;font-size:14px;font-weight:600}
+#n-place small{display:block;margin-top:6px;font-size:13px;color:var(--soft)}
+#n-pad{display:grid;grid-template-columns:repeat(3,48px);gap:4px}
+#n-pad button{height:44px;padding:0;display:grid;place-items:center;border:1px solid var(--line);border-radius:4px;background:var(--page);font-size:14px}
+#n-pad svg{width:20px;fill:none;stroke:currentColor;stroke-width:2.5}
+#n-pad [aria-pressed=true]{background:var(--ink);color:var(--page);border-color:var(--ink);font-weight:700}
+#n-pad .now{box-shadow:inset 0 0 0 2px var(--ink)}
+#n-pad button:disabled,#n-align button:disabled{opacity:.4;cursor:default}
+#n-align{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+#n-align button{min-height:44px;padding:4px;border:1px solid var(--line);border-radius:4px;background:var(--page);font-size:14px}
+#n-align [aria-pressed=true]{outline:3px solid var(--ink);outline-offset:-2px;font-weight:700}
+#n-align button:focus-visible{outline:3px solid var(--focus);outline-offset:1px}
+summary{min-height:44px;display:flex;align-items:center;gap:8px;font-weight:700;cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"";width:8px;height:8px;border:solid currentColor;border-width:0 2.5px 2.5px 0;transform:rotate(45deg);margin:-4px 4px 0 auto}
+details[open]>summary::after{transform:rotate(225deg);margin-top:4px}
+#x-new h3{margin:0;font-size:14px;font-weight:600}
+#x-looks b{flex:none;width:34px;text-align:center;border-radius:3px;line-height:26px}
+#x-looks span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#x-new .add{height:44px}
+#x-looks button[aria-pressed=true]{background:var(--page);color:var(--ink);outline:3px solid var(--ink);outline-offset:-2px}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.three.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.three button{min-height:44px;padding:4px;border:1px solid var(--line);border-radius:4px;background:var(--page);font-size:14px}
+.three [aria-pressed=true]{outline:3px solid var(--ink);outline-offset:-2px;font-weight:700}
+.del:disabled{opacity:.4;cursor:default}
+#undo{border:0;background:none;padding:10px 4px;font-weight:700;text-decoration:underline;color:var(--ink)}
+.hue{display:flex;align-items:center;gap:10px;padding:0 10px;font-size:16px;font-weight:600}
+.hue i{width:24px;height:24px;border-radius:3px;border:1px solid #888}
+.menu input[type=range]{height:32px;padding:0;border:0;accent-color:var(--ink);background:none;margin:0}
+.menu output{float:right;font-weight:400}
+.edit small{font-size:14px;color:var(--soft)}
+@media(max-width:620px){
+#n-place{grid-template-columns:auto minmax(0,1fr);gap:16px}
+[role=tablist]{gap:2px;padding:8px 8px 0}[role=tab]{padding:0 4px;font-size:14px}
+.work,.work.wide{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}.work.long{grid-template-rows:fit-content(50%) minmax(0,1fr)}.work.wide{grid-template-rows:minmax(0,1fr)}.work.wide #view{display:none}
+#menu{grid-template-columns:minmax(0,1fr) auto;gap:10px}.menu{padding:12px 16px}
+.dims,.menu p,.menu .more{grid-column:1/-1}.menu .more{order:1;grid-template-columns:auto auto 1fr;gap:14px}.menu .check{gap:8px}.menu p{order:2}#files{grid-column:1/-1;order:1}
+.dims label{display:flex;align-items:center;gap:8px}.dims input{margin:0}
+.kinds{grid-template-columns:1fr 1fr;align-content:center}
+.kinds kbd{display:none}#pens{align-content:start;grid-template-columns:minmax(0,1fr)}#drawing{grid-template-columns:minmax(0,1fr) auto;gap:10px}#drawing .tools,#drawing .clears,#none{grid-column:1/-1}.tools{grid-template-columns:repeat(3,1fr) auto}.tools .check{grid-column:auto;margin-left:4px}.clears{grid-template-columns:1fr 1fr}.kinds button{padding:0 8px;gap:6px}
+.pad{grid-template-columns:repeat(3,40px);grid-template-rows:repeat(3,40px)}.pad button{width:40px;height:40px}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div role="tablist" aria-label="Sections">
+  <button role="tab" id="tab-map" aria-controls="menu" aria-selected="true">MAP</button>
+  <button role="tab" id="tab-routes" aria-controls="routes" aria-selected="false" tabindex="-1">ROUTES</button>
+  <button role="tab" id="tab-hubs" aria-controls="hubs" aria-selected="false" tabindex="-1">TRANSFERS</button>
+  <button role="tab" id="tab-draw" aria-controls="drawing" aria-selected="false" tabindex="-1">DRAW</button>
+  <button role="tab" id="tab-names" aria-controls="names" aria-selected="false" tabindex="-1">NAMES</button>
+  <button role="tab" id="tab-text" aria-controls="text" aria-selected="false" tabindex="-1">TEXT</button>
+</div>
+<main class="work" id="work">
+  <div id="menu" class="menu" role="tabpanel" aria-labelledby="tab-map">
+    <div class="dims">
+      <label>Height<input id="height" type="number" min="10" max="300" step="1" value="60"></label>
+      <label>Width<input id="width" type="number" min="10" max="300" step="1" value="60"></label>
+    </div>
+    <div class="kinds">
+      <button id="base"><i></i>Base</button>
+      <button id="water" aria-pressed="false"><i></i>Water<kbd>W</kbd></button>
+      <button id="parks" aria-pressed="false"><i></i>Parks<kbd>P</kbd></button>
+      <button id="erase" aria-pressed="false">Erase<kbd>E</kbd></button>
+    </div>
+    <div class="more">
+      <label class="check"><input id="guide" type="checkbox">Guide</label>
+      <button id="clear">Clear map</button>
+      <label id="brushrow">Brush size<output id="b-out">1 cell</output><input id="brush" type="range" min="1" max="5" step="1" value="1"></label>
+    </div>
+    <div class="clears" id="files"><button class="del" id="mine">My maps</button><button class="del" id="save">Save file</button><button class="del" id="load">Open file</button><button class="del" id="export">Export</button><input id="file" type="file" accept=".json,application/json" hidden></div>
+    <p id="note" role="status" hidden><span></span> <button id="undo">Undo</button></p>
+    <p>Double-click a color to change it.</p>
+    <div class="pad" role="group" aria-label="Shift water and parks">
+      <button data-go="up" aria-label="Shift up"><svg viewBox="0 0 24 24"><path d="M12 21V4M5 11l7-7 7 7"/></svg></button>
+      <button data-go="left" aria-label="Shift left"><svg viewBox="0 0 24 24"><path d="M21 12H4M11 5l-7 7 7 7"/></svg></button>
+      <button data-go="right" aria-label="Shift right"><svg viewBox="0 0 24 24"><path d="M3 12h17M13 5l7 7-7 7"/></svg></button>
+      <button data-go="down" aria-label="Shift down"><svg viewBox="0 0 24 24"><path d="M12 3v17M5 13l7 7 7-7"/></svg></button>
+    </div>
+  </div>
+  <div id="routes" class="menu" role="tabpanel" aria-labelledby="tab-routes" hidden>
+    <div id="list" class="list"></div>
+    <button id="add" class="add" aria-label="Add a route"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/></svg></button>
+  </div>
+  <div id="hubs" class="menu" role="tabpanel" aria-labelledby="tab-hubs" hidden>
+    <div id="t-list" class="list"></div>
+    <button id="t-add" class="add" aria-label="Add a transfer style"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/></svg></button>
+  </div>
+  <div id="drawing" class="menu" role="tabpanel" aria-labelledby="tab-draw" hidden>
+    <p id="none">Add a route in the ROUTES tab or a transfer style in the TRANSFERS tab, then draw it here.</p>
+    <div class="tools pair"><button data-m="track">Draw</button><button data-m="stop">Station</button><button data-m="untrack">Erase</button><label class="check"><input id="d-guide" type="checkbox">Guide</label></div>
+    <div id="pens" class="kinds" role="group" aria-label="Route or transfer to draw"></div>
+    <div class="pad" role="group" aria-label="Shift routes and stations">
+      <button data-go="up" aria-label="Shift up"><svg viewBox="0 0 24 24"><path d="M12 21V4M5 11l7-7 7 7"/></svg></button>
+      <button data-go="left" aria-label="Shift left"><svg viewBox="0 0 24 24"><path d="M21 12H4M11 5l-7 7 7 7"/></svg></button>
+      <button data-go="right" aria-label="Shift right"><svg viewBox="0 0 24 24"><path d="M3 12h17M13 5l7 7-7 7"/></svg></button>
+      <button data-go="down" aria-label="Shift down"><svg viewBox="0 0 24 24"><path d="M12 3v17M5 13l7 7 7-7"/></svg></button>
+    </div>
+    <div class="clears"><button class="del" id="clear-stops">Clear stations</button><button class="del" id="clear-all">Clear all</button></div>
+  </div>
+  <div id="names" class="menu" role="tabpanel" aria-labelledby="tab-names" hidden>
+    <p id="n-status" role="status"></p>
+    <p id="n-hint">Tap a station to name it or change how its name is placed. You can also drag a name anywhere on the map.</p>
+    <div id="n-edit">
+      <label><span id="n-label">Station name</span><textarea id="n-text" rows="2" maxlength="120" autocomplete="off" spellcheck="false"></textarea></label>
+      <div class="pair one"><button id="n-next">Next station</button></div>
+      <div id="n-place">
+        <div><h3>Position</h3><div id="n-pad" role="group" aria-label="Position around the station"><button data-d="5" aria-label="Place above left"><svg viewBox="0 0 24 24" style="transform:rotate(225deg)"><path d="M4 12h15M12 5l7 7-7 7"/></svg></button><button data-d="6" aria-label="Place above"><svg viewBox="0 0 24 24" style="transform:rotate(270deg)"><path d="M4 12h15M12 5l7 7-7 7"/></svg></button><button data-d="7" aria-label="Place above right"><svg viewBox="0 0 24 24" style="transform:rotate(315deg)"><path d="M4 12h15M12 5l7 7-7 7"/></svg></button><button data-d="4" aria-label="Place left"><svg viewBox="0 0 24 24" style="transform:rotate(180deg)"><path d="M4 12h15M12 5l7 7-7 7"/></svg></button><button id="n-auto">Auto</button><button data-d="0" aria-label="Place right"><svg viewBox="0 0 24 24" style="transform:rotate(0deg)"><path d="M4 12h15M12 5l7 7-7 7"/></svg></button><button data-d="3" aria-label="Place below left"><svg viewBox="0 0 24 24" style="transform:rotate(135deg)"><path d="M4 12h15M12 5l7 7-7 7"/></svg></button><button data-d="2" aria-label="Place below"><svg viewBox="0 0 24 24" style="transform:rotate(90deg)"><path d="M4 12h15M12 5l7 7-7 7"/></svg></button><button data-d="1" aria-label="Place below right"><svg viewBox="0 0 24 24" style="transform:rotate(45deg)"><path d="M4 12h15M12 5l7 7-7 7"/></svg></button></div></div>
+        <div><h3>Justify lines</h3><div id="n-align" role="group" aria-label="Justification"><button data-a="auto">Auto</button><button data-a="left">Left</button><button data-a="center">Center</button><button data-a="right">Right</button></div>
+        <small id="n-one">For names with more than one line. Press return in the name to break it.</small></div>
+      </div>
+      <label class="check" id="n-slantrow"><input id="n-slant" type="checkbox"><span id="n-slantname">Slant names</span></label>
+    </div>
+    <details id="n-style"><summary>Text style</summary><div>
+      <label>Station size<output id="no-size"></output><input id="n-size" type="range" min="50" max="250" step="10"></label>
+      <label>Transfer size<output id="no-bigSize"></output><input id="n-bigSize" type="range" min="50" max="300" step="10"></label>
+      <label>Weight<select id="n-weight"><option value="400">Regular<option value="500">Medium<option value="600">Semi-bold<option value="700">Bold</select></label>
+      <button class="hue" id="n-color"><i></i>Color</button>
+      <label class="check"><input id="n-caps" type="checkbox">All capitals</label>
+      <label class="check"><input id="n-big" type="checkbox">Bold transfer names</label>
+      <label class="check"><input id="n-halo" type="checkbox">Halo behind names</label>
+      <div class="clears"><button class="del" id="n-again">Arrange all</button><button class="del" id="n-clear">Clear names</button></div>
+    </div></details>
+  </div>
+  <div id="text" class="menu" role="tabpanel" aria-labelledby="tab-text" hidden>
+    <p id="x-hint" role="status"></p>
+    <div id="x-edit">
+      <label>Text<textarea id="x-text" rows="2" maxlength="400" autocomplete="off"></textarea></label>
+      <div id="x-align" class="three" role="group" aria-label="Justification"><button data-a="left">Left</button><button data-a="center">Center</button><button data-a="right">Right</button></div>
+      <label>Rotation<output id="xo-rot"></output><input id="x-rot" type="range" min="-90" max="90" step="1"></label>
+      <div class="three two"><button id="x-left">Turn left 45°</button><button id="x-right">Turn right 45°</button></div>
+      <label>Size of this piece<output id="xo-scale"></output><input id="x-scale" type="range" min="25" max="300" step="5"></label>
+      <label>Style<select id="x-look"></select></label>
+      <div class="three two"><button id="x-copy">Duplicate</button><button id="x-gone">Delete</button></div>
+    </div>
+    <div id="x-new"><h3>Add text</h3><div id="x-looks" class="kinds" role="group" aria-label="Text styles"></div><button id="x-add" class="add" aria-label="Add a text style"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/></svg></button></div>
+    <details id="x-set"><summary id="x-of">Style settings</summary><div>
+      <label>Style name<input id="x-name" type="text" maxlength="40" autocomplete="off"></label>
+      <label>Size<output id="xo-size"></output><input id="x-size" type="range" min="50" max="800" step="10"></label>
+      <label>Letter spacing<output id="xo-spacing"></output><input id="x-spacing" type="range" min="0" max="80" step="2"></label>
+      <label>Weight<select id="x-weight"><option value="400">Regular<option value="500">Medium<option value="600">Semi-bold<option value="700">Bold<option value="800">Extra bold</select></label>
+      <button class="hue" id="x-color"><i></i>Color</button>
+      <label class="check"><input id="x-italic" type="checkbox">Italic</label>
+      <label class="check"><input id="x-caps" type="checkbox">All capitals</label>
+      <label class="check" id="x-halorow"><input id="x-halo" type="checkbox">Halo behind text</label>
+      <label class="check"><input id="x-box" type="checkbox">Box behind text</label>
+      <button class="hue" id="x-boxColor"><i></i>Box color</button>
+      <label>Layer<select id="x-under"><option value="under">Under the routes<option value="over">On top of everything</select></label>
+      <button class="del" id="x-del">Delete style</button>
+    </div></details>
+    <details id="x-all"><summary>Move or clear all text</summary><div>
+    <div class="pad" role="group" aria-label="Shift all text">
+      <button data-go="up" aria-label="Shift up"><svg viewBox="0 0 24 24"><path d="M12 21V4M5 11l7-7 7 7"/></svg></button>
+      <button data-go="left" aria-label="Shift left"><svg viewBox="0 0 24 24"><path d="M21 12H4M11 5l-7 7 7 7"/></svg></button>
+      <button data-go="right" aria-label="Shift right"><svg viewBox="0 0 24 24"><path d="M3 12h17M13 5l7 7-7 7"/></svg></button>
+      <button data-go="down" aria-label="Shift down"><svg viewBox="0 0 24 24"><path d="M12 3v17M5 13l7 7 7-7"/></svg></button>
+    </div>
+      <button class="del" id="x-clear">Clear all text</button>
+    </div></details>
+  </div>
+  <div id="view">
+    <canvas id="map" aria-label="Map"></canvas>
+    <div id="scroll"><div id="area"></div></div>
+    <div id="zoom"><button id="cl" class="cam" aria-label="Move view left"><svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8"/></svg></button><button id="cu" class="cam" aria-label="Move view up"><svg viewBox="0 0 24 24"><path d="M4 15l8-8 8 8"/></svg></button><button id="cd" class="cam" aria-label="Move view down"><svg viewBox="0 0 24 24"><path d="M4 9l8 8 8-8"/></svg></button><button id="cr" class="cam" aria-label="Move view right"><svg viewBox="0 0 24 24"><path d="M9 4l8 8-8 8"/></svg></button><button id="zout" aria-label="Zoom out">−</button><button id="zfit">Fit</button><button id="zin" aria-label="Zoom in">+</button></div>
+  </div>
+</main>
+<dialog id="maps" aria-labelledby="mtitle">
+  <h2 id="mtitle">My maps</h2>
+  <div id="m-list"></div>
+  <p id="m-say" role="status"></p>
+  <div id="m-foot"><button id="m-new">New map</button><button class="del" id="m-close">Close</button></div>
+</dialog>
+<div id="toast" role="status" hidden><span></span><button id="t-act"></button><button id="t-no">Later</button></div>
+<dialog id="exporter" aria-labelledby="etitle">
+  <h2 id="etitle">Export map</h2>
+  <div class="three" id="e-size" role="group" aria-label="Picture size"><button data-px="4000">Standard</button><button data-px="8000">High</button><button data-px="12000">Poster</button></div>
+  <p id="e-px"></p>
+  <div id="e-go"><button id="e-photo">Save to Photos</button><button id="e-png">PNG</button><button id="e-pdf">PDF</button></div>
+  <p id="e-say" role="status"></p>
+  <button class="del" id="e-close">Close</button>
+</dialog>
+<dialog id="picker" aria-labelledby="ptitle">
+  <h2 id="ptitle">Color</h2>
+  <div id="sv"><div id="dot"></div></div>
+  <input id="hue" type="range" min="0" max="360" step="1" aria-label="Hue">
+  <label>Set by<select id="format"><option>RGB<option>Hex<option>HSL<option>HSV<option>CMYK</select></label>
+  <div id="fields"></div>
+  <div class="acts"><button id="cancel">Cancel</button><button id="ok">Done</button></div>
+</dialog>
+<script>
+{
+const $=id=>document.getElementById(id), KEY='subway-map-maker';
+const DEFAULTS={base:'#ffffff',water:'#bfe3f5',parks:'#cdebb8'};
+const CODE={erase:0,water:1,parks:2};
+let W=60,H=60,colors={...DEFAULTS},cells=new Uint8Array(W*H);
+let tab='map',routes=[],open=null,penId=null,hubs=[],openHub=null,names=new Map(),labelStyle={},looks=[],notes=[]; // hubs are transfer styles, each with everything painted in it
+let tool=null,hover=null,zoom=1,cell=4,shapes=null,queued=false;
+
+/* ---------- saving ---------- */
+let mapId=null,mapName=''; // which map in My maps is open
+const state=()=>({mapId,mapName,tab,penId,looks,notes:notes.filter(n=>n.text.trim()),labelStyle,names:[...names].filter(([,n])=>n.text.trim()).map(([k,{text,mode,spot,dx,dy,align}])=>[k,{text,mode,spot,dx,dy,align}]),openHub,hubs:hubs.map(h=>({...h,track:[...h.track],dots:[...h.dots],stops:[]})),routes:routes.map(r=>({...r,track:[...r.track],dots:[...r.dots],stops:[...r.stops]})),open,W,H,colors,guide:$('guide').checked,brush,cells:cells.join('')});
+let timer;
+let loaded=false; // never save before the saved map has been read, or a failed start would overwrite it
+const store=()=>{if(!loaded)return;const s=state();try{localStorage.setItem(KEY,JSON.stringify(s))}catch{}shelve(s)};
+function keep(){labelsDirty=true;clearTimeout(timer);timer=setTimeout(store,300)}
+function changed(){shapes=null;redraw();keep()}
+addEventListener('pagehide',store);
+
+/* ---------- outlines: 45-degree slopes with softened bends ---------- */
+// mask is the map plus a one-cell border copied from its edge, so features run cleanly off the map.
+function trace(mask,PW,PH){
+  const V=PW+1,out=new Uint8Array(V*(PH+1)),path=new Path2D();
+  const at=(x,y)=>x>=0&&y>=0&&x<PW&&y<PH&&mask[y*PW+x];
+  for(let y=0;y<PH;y++)for(let x=0;x<PW;x++)if(mask[y*PW+x]){
+    if(!at(x,y-1))out[y*V+x]|=1;
+    if(!at(x+1,y))out[y*V+x+1]|=2;
+    if(!at(x,y+1))out[(y+1)*V+x+1]|=4;
+    if(!at(x-1,y))out[(y+1)*V+x]|=8;
+  }
+  const step=[1,V,-1,-V],dx=[1,0,-1,0],dy=[0,1,0,-1];
+  for(let s=0;s<out.length;s++)while(out[s]){
+    const d0=31-Math.clz32(out[s]&-out[s]),c=[];
+    let pos=s,d=d0;
+    do{
+      pos+=step[d];
+      // turning left first joins cells that only touch at a corner
+      const n=[(d+3)%4,d,(d+1)%4].find(k=>out[pos]&(1<<k));
+      if(n!==d)c.push({x:pos%V,y:Math.floor(pos/V),i:d,o:n,t:(n-d+4)%4});
+      out[pos]&=~(1<<n);d=n;
+    }while(pos!==s||d!==d0);
+    const N=c.length,tight=(a,b)=>a.t===b.t&&Math.abs(a.x-b.x)+Math.abs(a.y-b.y)===1;
+    let p=[];
+    c.forEach((k,j)=>{
+      const cut=tight(k,c[(j+N-1)%N])||tight(k,c[(j+1)%N])?.3:.5;
+      p.push([k.x-dx[k.i]*cut,k.y-dy[k.i]*cut],[k.x+dx[k.o]*cut,k.y+dy[k.o]*cut]);
+    });
+    const near=(a,b)=>Math.abs(a[0]-b[0])+Math.abs(a[1]-b[1])<1e-6;
+    p=p.filter((a,j)=>!near(a,p[(j+p.length-1)%p.length]));
+    p=p.filter((a,j)=>{const u=p[(j+p.length-1)%p.length],v=p[(j+1)%p.length];return Math.abs((a[0]-u[0])*(v[1]-a[1])-(a[1]-u[1])*(v[0]-a[0]))>1e-6});
+    p.forEach((a,j)=>{
+      const u=p[(j+p.length-1)%p.length],v=p[(j+1)%p.length];
+      const lu=Math.hypot(u[0]-a[0],u[1]-a[1]),lv=Math.hypot(v[0]-a[0],v[1]-a[1]),r=Math.min(.3,lu/2,lv/2);
+      path[j?'lineTo':'moveTo'](a[0]+(u[0]-a[0])/lu*r-1,a[1]+(u[1]-a[1])/lu*r-1);
+      path.quadraticCurveTo(a[0]-1,a[1]-1,a[0]+(v[0]-a[0])/lv*r-1,a[1]+(v[1]-a[1])/lv*r-1);
+    });
+    path.closePath();
+  }
+  return path;
+}
+function outline(){
+  const PW=W+2,PH=H+2,g=new Uint8Array(PW*PH),lim=(v,m)=>Math.max(0,Math.min(m-1,v));
+  for(let y=0;y<PH;y++)for(let x=0;x<PW;x++)g[y*PW+x]=cells[lim(y-1,H)*W+lim(x-1,W)];
+  // water also runs underneath any park it touches, so no base color shows through where they meet
+  const under=new Uint8Array(g.length),stack=[];
+  g.forEach((v,i)=>{if(v===1){under[i]=1;stack.push(i)}});
+  while(stack.length){
+    const i=stack.pop(),x=i%PW,y=(i-x)/PW;
+    for(let b=-1;b<2;b++)for(let a=-1;a<2;a++){
+      const X=x+a,Y=y+b,j=Y*PW+X;
+      if(X>=0&&Y>=0&&X<PW&&Y<PH&&g[j]&&!under[j]){under[j]=1;stack.push(j)}
+    }
+  }
+  return{water:trace(under,PW,PH),parks:trace(g.map(v=>v===2?1:0),PW,PH)};
+}
+
+/* ---------- drawing ---------- */
+const canvas=$('map'),ctx=canvas.getContext('2d'),view=$('view'),area=$('area'),scroller=$('scroll');
+const layer=document.createElement('canvas'),lay=layer.getContext('2d');
+function redraw(){if(!queued){queued=true;requestAnimationFrame(draw)}}
+function putLine(c,S,r,only){
+  if(r.style==='solid'&&!only){drawLine(c,S,r);return}
+  const w=c.canvas.width,h=c.canvas.height,m=c.getTransform();
+  if(layer.width!==w||layer.height!==h){layer.width=w;layer.height=h}
+  lay.setTransform(1,0,0,1,0,0);lay.clearRect(0,0,w,h);lay.setTransform(m);
+  drawLine(lay,S,r);
+  if(only){ // keep just the part of the line inside this area
+    const wide=r.width/100+rim(r)+.06;
+    scratch.width=w;scratch.height=h;sc.setTransform(m);
+    sc.lineWidth=wide;sc.lineJoin='round';sc.lineCap='butt';sc.stroke(only.all);
+    sc.beginPath();sc.arc(...only.mid,wide/2,0,7);sc.fill();
+    lay.save();lay.setTransform(1,0,0,1,0,0);lay.globalCompositeOperation='destination-in';lay.drawImage(scratch,0,0);lay.restore();
+  }
+  c.save();c.setTransform(1,0,0,1,0,0);c.drawImage(layer,0,0);c.restore();
+}
+function draw(){
+  queued=false;
+  const r=view.getBoundingClientRect(),a=area.getBoundingClientRect(),k=devicePixelRatio||1;
+  const w=Math.round(r.width*k),h=Math.round(r.height*k);
+  if(!w||!h)return;
+  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
+  shapes??=outline();
+  ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,w,h);
+  ctx.setTransform(k*cell,0,0,k*cell,(a.left-r.left)*k,(a.top-r.top)*k);
+  ctx.save();ctx.beginPath();ctx.rect(0,0,W,H);ctx.clip();
+  const{near}=paintMap(ctx,cell,true);
+  if(tab==='text')drawNoteGuide(ctx);
+  if(tab==='names')drawNameGuides(ctx);
+  if(tool==='stop'&&hover){
+    const t=stopTarget(hover),c=t?.c;
+    if(t){ctx.globalAlpha=.6;stopAt(ctx,t.r,c,near.get(t.r));ctx.globalAlpha=1}
+    if(t){ctx.strokeStyle='#111';ctx.lineWidth=1.5/cell;ctx.strokeRect(c[0],c[1],1,1)}
+  }else if(tool&&tool!=='name'&&tool!=='text'&&hover){
+    ctx.fillStyle=tool==='track'?pen().color:colors[tool]||colors.base;
+    const q=span(),box=[hover[0]-q.back,hover[1]-q.back,q.n,q.n];ctx.fillRect(...box);
+    ctx.strokeStyle='#111';ctx.lineWidth=1.5/cell;ctx.strokeRect(...box);
+  }
+  ctx.restore();
+}
+// The map itself, without anything that is only there to help while editing. size is the pixels per cell.
+function paintMap(ctx,size,grid){
+  shapes??=outline();
+  ctx.fillStyle=colors.base;ctx.fillRect(0,0,W,H);
+  ctx.fillStyle=colors.water;ctx.fill(shapes.water);
+  ctx.fillStyle=ctx.strokeStyle=colors.parks;ctx.fill(shapes.parks);
+  ctx.lineWidth=1/size;ctx.stroke(shapes.parks);
+  if(grid&&cell>=8){
+    ctx.beginPath();
+    for(let x=1;x<W;x++){ctx.moveTo(x,0);ctx.lineTo(x,H)}
+    for(let y=1;y<H;y++){ctx.moveTo(0,y);ctx.lineTo(W,y)}
+    ctx.strokeStyle='rgba(120,120,120,.28)';ctx.lineWidth=1/cell/(devicePixelRatio||1);ctx.stroke();
+  }
+  drawNotes(ctx,true);
+  const stack=stacked(),near=new Map(stack.map(r=>[r,neighbors(r)]));
+  for(const r of stack){
+    for(const c of r.dots){const[x,y]=c.split(',').map(Number);disc(ctx,x+.5,y+.5,r)}
+    if(r.track.size)putLine(ctx,pathOf(r),r);
+  }
+  // Where another route covers a station's own line, that line comes back to the top there: all the way
+  // across a crossing, but only for the station's own cell where the two run along together.
+  stack.forEach((r,i)=>{
+    const above=stack.slice(i+1),m=near.get(r),under=c=>above.some(o=>near.get(o).has(c)),past=.5+Math.max(0,...above.map(rim))/2+.02;
+    for(const c of r.stops)if(under(c)){
+      const track=new Set(),runs=[],at=k=>k.split(',').map(Number);
+      let edge=[c];
+      for(let step=0;step<2;step++){
+        const next=[];
+        for(const f of edge)for(const n of m.get(f)){
+          const p=at(f),q=at(n),k=link(p,q);if(track.has(k))continue;
+          if(under(n))runs.push({pts:[[p[0]+.5,p[1]+.5],[p[0]+(q[0]-p[0])*past+.5,p[1]+(q[1]-p[1])*past+.5]]});
+          else{track.add(k);next.push(n)}
+        }
+        edge=next;
+      }
+      if(track.size)runs.push(...pathOf({...r,track}).runs);
+      const[x,y]=at(c);
+      if(m.get(c).length)putLine(ctx,pathOf(r),r,{all:shape(runs).all,mid:[x+.5,y+.5]});else disc(ctx,x+.5,y+.5,r);
+    }
+  });
+  // transfers sit over the lines and replace the stations they take in, keeping only each station's text
+  const taken=new Set();
+  const order=[...hubs].sort((a,b)=>a.z-b.z);
+  for(const h of order)if(h.kind!=='outline')for(const c of drawHub(ctx,h,owner))taken.add(c);
+  for(const r of stack)for(const c of r.stops)if(!taken.has(c))stopAt(ctx,r,c.split(',').map(Number),near.get(r));
+  for(const h of order)if(h.kind==='outline')drawHub(ctx,h,owner); // these leave the stations as they are
+  drawNotes(ctx,false);
+  drawNames(ctx);
+  return{near};
+}
+function layout(){
+  const fit=Math.max(.5,Math.min((view.clientWidth-32)/W,(view.clientHeight-88)/H));
+  zoom=Math.max(1,Math.min(zoom,Math.max(1,48/fit)));
+  cell=fit*zoom;
+  area.style.width=W*cell+'px';area.style.height=H*cell+'px';
+  limits();
+  redraw();
+}
+function setZoom(z,cx,cy){
+  const r=view.getBoundingClientRect();cx??=r.left+r.width/2;cy??=r.top+r.height/2;
+  let a=area.getBoundingClientRect();const mx=(cx-a.left)/cell,my=(cy-a.top)/cell;
+  zoom=z;layout();
+  a=area.getBoundingClientRect();
+  scroller.scrollBy(a.left+mx*cell-cx,a.top+my*cell-cy);
+}
+// camera arrows: one step per press, repeating while held
+const CAM={cl:[-1,0],cu:[0,-1],cd:[0,1],cr:[1,0]},calm=matchMedia('(prefers-reduced-motion:reduce)');
+let held;
+const release=()=>{clearInterval(held);held=null};
+function camera(id){
+  const [x,y]=CAM[id];
+  scroller.scrollBy({left:x*view.clientWidth*.25,top:y*view.clientHeight*.25,behavior:calm.matches?'auto':'smooth'});
+}
+function limits(){
+  const s=scroller,x=s.scrollWidth-s.clientWidth,y=s.scrollHeight-s.clientHeight;
+  $('cl').disabled=s.scrollLeft<1;$('cr').disabled=s.scrollLeft>x-1;
+  $('cu').disabled=s.scrollTop<1;$('cd').disabled=s.scrollTop>y-1;
+}
+for(const id in CAM){
+  $(id).onpointerdown=e=>{if(e.button)return;release();camera(id);held=setInterval(()=>$(id).disabled?release():camera(id),220)};
+  $(id).onclick=e=>{if(!e.detail)camera(id)};
+  $(id).oncontextmenu=e=>e.preventDefault();
+}
+for(const t of['pointerup','pointercancel','blur'])addEventListener(t,release);
+scroller.addEventListener('scroll',()=>{limits();redraw()});
+scroller.addEventListener('wheel',e=>{if(e.ctrlKey||e.metaKey){e.preventDefault();setZoom(zoom*Math.exp(-e.deltaY*.01),e.clientX,e.clientY)}},{passive:false});
+$('zin').onclick=()=>setZoom(zoom*1.5);
+$('zout').onclick=()=>setZoom(zoom/1.5);
+$('zfit').onclick=()=>setZoom(1);
+const ro=new ResizeObserver(layout);ro.observe(view);
+
+/* ---------- painting ---------- */
+// The brush is a square of 1 to 5 cells. Even sizes can't center on a cell, so they reach one further right and down.
+let brush=1;
+const span=()=>{const n=tab==='map'?brush:1,back=(n-1)>>1;return{n,back,ahead:n-1-back}};
+function setBrush(v,old){brush=Number.isInteger(v)&&v>=1&&v<=5?v:old?3:1;$('brush').value=brush;$('b-out').textContent=brush===1?'1 cell':`${brush} \u00d7 ${brush} cells`}
+let last=null,from=null,saved=null;
+const spot=e=>{const a=area.getBoundingClientRect();return[Math.floor((e.clientX-a.left)/cell),Math.floor((e.clientY-a.top)/cell)]};
+function paint([x,y],[X,Y]){
+  const n=Math.max(Math.abs(X-x),Math.abs(Y-y),1),v=CODE[tool],{back,ahead}=span();let hit=false;
+  for(let i=0;i<=n;i++){
+    const a=Math.round(x+(X-x)*i/n),b=Math.round(y+(Y-y)*i/n);
+    for(let r=Math.max(0,b-back);r<=Math.min(H-1,b+ahead);r++)for(let c=Math.max(0,a-back);c<=Math.min(W-1,a+ahead);c++)
+      if(cells[r*W+c]!==v){cells[r*W+c]=v;hit=true}
+  }
+  if(hit)changed();
+}
+// Guide: one straight segment from where the drag began, along the nearest of eight directions
+function snap(p){
+  const x=p[0]-from[0],y=p[1]-from[1],n=Math.max(Math.abs(x),Math.abs(y)),a=Math.round(Math.atan2(y,x)/(Math.PI/4))*Math.PI/4;
+  return[from[0]+Math.round(Math.cos(a))*n,from[1]+Math.round(Math.sin(a))*n];
+}
+// A second finger turns the touch into a pinch. Whatever the first finger had just started is taken back.
+let before2=null,pinch=null;
+const copyOf=()=>({at:performance.now(),cells:cells.slice(),lines:[...routes,...hubs].map(r=>[r,r.z,new Set(r.track),new Set(r.dots),new Set(r.stops)])});
+const two=t=>{const[a,b]=t;return{x:(a.clientX+b.clientX)/2,y:(a.clientY+b.clientY)/2,d:Math.max(20,Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY))}};
+view.addEventListener('touchstart',e=>{
+  if(e.touches.length!==2){if(pinch)e.preventDefault();return}
+  if(e.target.closest('#zoom'))return;
+  e.preventDefault();
+  if(before2&&(last||tool==='stop')&&performance.now()-before2.at<400){
+    cells.set(before2.cells);for(const[r,z,t,d,s]of before2.lines){r.z=z;r.track=t;r.dots=d;r.stops=s;paths.delete(r)}
+    changed();
+  }
+  before2=null;last=from=saved=grab=hover=null;pinch={...two(e.touches),zoom,next:null};
+},{passive:false});
+view.addEventListener('touchmove',e=>{
+  if(!pinch)return;e.preventDefault();if(e.touches.length<2)return;
+  const busy=pinch.next;pinch.next=two(e.touches);if(busy)return;
+  requestAnimationFrame(()=>{
+    const n=pinch?.next;if(!n)return;pinch.next=null;
+    scroller.scrollBy({left:pinch.x-n.x,top:pinch.y-n.y,behavior:'instant'});pinch.x=n.x;pinch.y=n.y;
+    if(Math.abs(n.d/pinch.d-1)>.01){setZoom(zoom*n.d/pinch.d,n.x,n.y);pinch.d=n.d}
+  });
+},{passive:false});
+for(const t of['touchend','touchcancel'])view.addEventListener(t,e=>{if(!e.touches.length)pinch=null});
+document.addEventListener('gesturestart',e=>e.preventDefault());
+area.addEventListener('pointerdown',e=>{
+  if(!tool||e.button||!e.isPrimary||pinch)return;
+  if(e.pointerType==='touch'&&tool!=='name'&&tool!=='text')before2=copyOf();
+  e.preventDefault();
+  if(tool==='name'||tool==='text'){area.setPointerCapture(e.pointerId);(tool==='name'?nameDown:textDown)(e);return}
+  document.activeElement?.blur();
+  area.setPointerCapture(e.pointerId);
+  const p=spot(e),guided=$('guide').checked;
+  if(tool==='stop'){hover=p;placeStop(p);return}
+  if(tab==='draw'){const anchor=beginTrack(p);last=p;from=guided?anchor:null}
+  else{last=p;from=guided?p:null;saved=from&&cells.slice();paint(p,p)}
+  hover=last;redraw();
+});
+area.addEventListener('pointermove',e=>{
+  if(!e.isPrimary||pinch)return;
+  if(grab){(grab.text?textMove:nameMove)(e);return}
+  let p=spot(e);
+  if(last){
+    if(p[0]===last[0]&&p[1]===last[1])return;
+    const was=last;last=p;
+    if(from)p=snap(p);
+    if(tab==='draw')p=moveTrack(from||was,p);
+    else if(from){cells.set(saved);paint(from,p);changed()}
+    else paint(was,p);
+  }
+  if(!hover||hover[0]!==p[0]||hover[1]!==p[1]){hover=p;redraw()}
+});
+for(const t of['pointerup','pointercancel'])area.addEventListener(t,e=>{if(e.isPrimary){if(grab){if(t==='pointerup')(grab.text?textUp:nameUp)();else grab=null;return}if(last)pruneNames();last=from=saved=null;if(e.pointerType!=='mouse'){hover=null;redraw()}}});
+area.addEventListener('pointerleave',()=>{if(!last){hover=null;redraw()}});
+
+/* ---------- menu ---------- */
+function pick(t){
+  tool=t;
+  for(const k in CODE)$(k).setAttribute('aria-pressed',k===t);
+  for(const b of document.querySelectorAll('[data-m]'))b.setAttribute('aria-pressed',b.dataset.m===t);
+  area.style.cursor=t==='name'||t==='text'?'pointer':t?'crosshair':'';area.style.touchAction=t?'none':'pan-x pan-y';
+  redraw();
+}
+let tap={id:null,at:0};
+for(const id of['base','water','parks','erase'])$(id).onclick=()=>{
+  const now=performance.now(),again=tap.id===id&&now-tap.at<400;
+  tap={id,at:again?0:now};
+  if(id in colors&&again){if(id!=='base')pick(id);openPicker($(id).childNodes[1].textContent+' color',colors[id],c=>{colors[id]=c;swatches();redraw()})}
+  else if(id!=='base')pick(tool===id?null:id);
+};
+addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey||$('picker').open||(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)&&e.target.type!=='checkbox'))return;
+  const t=tab==='map'&&{e:'erase',w:'water',p:'parks'}[e.key.toLowerCase()];
+  if(t){e.preventDefault();pick(t)}else if(e.key==='Escape')pick(null);
+});
+function resize(w,h){
+  const n=new Uint8Array(w*h);
+  for(let y=0;y<Math.min(h,H);y++)for(let x=0;x<Math.min(w,W);x++)n[y*w+x]=cells[y*W+x];
+  W=w;H=h;cells=n;hover=null;for(const r of[...routes,...hubs])trim(r);pruneNames();cropNotes();changed();layout();
+}
+for(const id of['height','width']){
+  $(id).onchange=()=>{
+    const old=id==='width'?W:H,v=Math.round(+$(id).value);
+    const n=$(id).value.trim()&&Number.isFinite(v)?Math.max(10,Math.min(300,v)):old;
+    $(id).value=n;if(n!==old)id==='width'?resize(n,H):resize(W,n);
+  };
+  $(id).onkeydown=e=>{if(e.key==='Enter')$(id).blur()};
+}
+function shift(dx,dy){
+  const n=new Uint8Array(W*H);
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const X=x+dx,Y=y+dy;if(X>=0&&Y>=0&&X<W&&Y<H)n[Y*W+X]=cells[y*W+x];
+  }
+  cells=n;changed();
+}
+// routes and their stations move together; whatever leaves the map is gone, as with water and parks
+function shiftRoutes(dx,dy){
+  const move=c=>{const[x,y]=c.split(',').map(Number);return[x+dx,y+dy]};
+  for(const r of[...routes,...hubs]){
+    const track=new Set(),dots=[...r.dots].map(move);
+    for(const k of r.track){
+      const e=ends(k).map(c=>move(''+c));
+      if(e.every(inside))track.add(link(...e));else dots.push(...e); // a cell left alone at the edge stays as a dot
+    }
+    r.track=track;r.dots=new Set(dots.filter(inside).map(String));r.stops=new Set([...r.stops].map(move).filter(inside).map(String));
+    settle(r);
+  }
+  names=new Map([...names].map(([k,n])=>[move(k),n]).filter(([c])=>inside(c)).map(([c,n])=>[''+c,n]));
+  if(chosen)chosen={cell:''+move(chosen.cell)};
+  pruneNames();tip={};
+}
+const WAYS={up:[0,-1],down:[0,1],left:[-1,0],right:[1,0]};
+for(const b of document.querySelectorAll('[data-go]'))b.onclick=()=>(tab==='map'?shift:tab==='text'?shiftNotes:shiftRoutes)(...WAYS[b.dataset.go]);
+$('guide').onchange=store;$('brush').oninput=()=>{setBrush(+$('brush').value);redraw()};$('brush').onchange=store;
+// a button that destroys something asks for a second press
+function twice(btn,ask,act){
+  const label=btn.textContent;let t=null;
+  const off=()=>{clearTimeout(t);t=null;btn.classList.remove('sure');btn.textContent=label};
+  btn.onclick=()=>{if(t){off();act();return}btn.classList.add('sure');btn.textContent=ask;t=setTimeout(off,4000)};
+  btn.onblur=()=>{if(t)off()};
+}
+twice($('clear'),'Clear all?',()=>{cells.fill(0);changed()});
+function swatches(){for(const k in colors)$(k).querySelector('i').style.background=colors[k]}
+
+/* ---------- color picker ---------- */
+const clamp=(v,m)=>Math.max(0,Math.min(m,v));
+const toRgb=([h,s,v])=>[5,3,1].map(n=>{const k=(n+h/60)%6;return 255*(v-v*s*Math.max(0,Math.min(k,4-k,1)))});
+const toHsv=([r,g,b],oldHue=0)=>{
+  r/=255;g/=255;b/=255;const v=Math.max(r,g,b),c=v-Math.min(r,g,b);
+  const h=c<1e-9?oldHue:60*(v===r?((g-b)/c+6)%6:v===g?(b-r)/c+2:(r-g)/c+4);
+  return[h,v?c/v:0,v];
+};
+const hex=c=>'#'+toRgb(c).map(v=>Math.round(v).toString(16).padStart(2,'0')).join('');
+const unhex=t=>{t=t.trim().replace(/^#/,'');if(/^[\da-f]{3}$/i.test(t))t=[...t].map(c=>c+c).join('');return/^[\da-f]{6}$/i.test(t)?[0,2,4].map(i=>parseInt(t.slice(i,i+2),16)):null};
+const FORMATS={
+  RGB:{f:[['R',255],['G',255],['B',255]],get:toRgb,set:(v,o)=>toHsv(v,o[0])},
+  HSL:{f:[['H',360],['S %',100],['L %',100]],
+    get:([h,s,v])=>{const l=v*(1-s/2);return[h,l>0&&l<1?100*(v-l)/Math.min(l,1-l):0,100*l]},
+    set:([h,s,l])=>{s/=100;l/=100;const v=l+s*Math.min(l,1-l);return[h,v?2*(1-l/v):0,v]}},
+  HSV:{f:[['H',360],['S %',100],['V %',100]],get:([h,s,v])=>[h,s*100,v*100],set:([h,s,v])=>[h,s/100,v/100]},
+  CMYK:{f:[['C %',100],['M %',100],['Y %',100],['K %',100]],
+    get:c=>{const m=c[2];return[...toRgb(c).map(v=>m?100*(1-v/255/m):0),100*(1-m)]},
+    set:([c,m,y,k],o)=>toHsv([c,m,y].map(v=>255*(1-v/100)*(1-k/100)),o[0])},
+};
+let put,before,cur=[0,0,1];
+function buildFields(){
+  const f=FORMATS[$('format').value];
+  $('fields').innerHTML=f?f.f.map(([n,m],i)=>`<label>${n}<input id="c${i}" type="number" min="0" max="${m}" step="1"></label>`).join(''):'<label>Hex<input id="c0" type="text" maxlength="7" spellcheck="false" autocapitalize="off"></label>';
+  showFields();
+}
+function showFields(){
+  const f=FORMATS[$('format').value];
+  if(f)f.get(cur).forEach((v,i)=>$('c'+i).value=Math.round(v));else $('c0').value=hex(cur);
+}
+function apply(c,typing){
+  cur=c;put(hex(c));
+  $('sv').style.background=`linear-gradient(0deg,#000,transparent),linear-gradient(90deg,#fff,transparent),hsl(${c[0]} 100% 50%)`;
+  $('dot').style.left=c[1]*100+'%';$('dot').style.top=(1-c[2])*100+'%';$('hue').value=c[0];
+  if(!typing)showFields();
+}
+$('fields').oninput=()=>{
+  const f=FORMATS[$('format').value];
+  if(f){
+    const raw=f.f.map((_,i)=>$('c'+i).value);
+    if(raw.some(v=>v===''||!Number.isFinite(+v)))return;
+    apply(f.set(raw.map((v,i)=>clamp(+v,f.f[i][1])),cur),true);
+  }else{const v=unhex($('c0').value);if(v)apply(toHsv(v,cur[0]),true)}
+};
+$('fields').onchange=showFields;
+$('format').onchange=buildFields;
+$('hue').oninput=()=>apply([+$('hue').value,cur[1],cur[2]]);
+const drag=e=>{const r=$('sv').getBoundingClientRect();apply([cur[0],clamp((e.clientX-r.left)/r.width,1),1-clamp((e.clientY-r.top)/r.height,1)])};
+$('sv').onpointerdown=e=>{e.preventDefault();$('sv').setPointerCapture(e.pointerId);drag(e)};
+$('sv').onpointermove=e=>{if($('sv').hasPointerCapture(e.pointerId))drag(e)};
+function openPicker(title,color,setter){
+  put=setter;before=color;$('ptitle').textContent=title;
+  $('picker').showModal();cur=toHsv(unhex(before));buildFields();apply(cur);
+}
+function cancel(){put(before);$('picker').close()}
+$('cancel').onclick=cancel;
+$('picker').addEventListener('cancel',e=>{e.preventDefault();cancel()});
+$('ok').onclick=()=>{$('picker').close();changed()};
+$('picker').onkeydown=e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT'){e.preventDefault();$('ok').click()}};
+
+/* ---------- route drawing (units are map cells) ---------- */
+const STYLES=[['solid','Solid'],['dashed','Dashed'],['dotted','Dotted'],['bars','Crosswalk'],['double','Double'],['dashdot','Dash-dot']];
+const SHAPES=[['small','Small dot'],['large','Large dot'],['square','Square'],['diamond','Diamond'],['tab','Tab']];
+const BLACK='#111111',WHITE='#ffffff';
+const over=c=>{const[r,g,b]=unhex(c).map(v=>(v/255)**2.2);return .2126*r+.7152*g+.0722*b>.36?BLACK:WHITE};
+// A shape is the runs of a line, each a list of points. longer stretches both ends of a run.
+function trace2(path,{pts,loop},longer=0){
+  const n=pts.length;
+  pts.forEach((q,i)=>{
+    let[x,y]=q;
+    if(longer&&!loop&&n>1&&(i===0||i===n-1)){const v=pts[i?n-2:1],d=Math.hypot(x-v[0],y-v[1]);x+=(x-v[0])/d*longer;y+=(y-v[1])/d*longer}
+    path[i?'lineTo':'moveTo'](x,y);
+  });
+  if(loop)path.closePath();
+  return path;
+}
+function shape(runs,cap='round'){
+  const all=new Path2D();
+  for(const u of runs){
+    trace2(all,u);u.len=0;
+    u.pts.forEach((q,i)=>{const v=u.pts[i-1]||(u.loop?u.pts[u.pts.length-1]:q);u.len+=Math.hypot(q[0]-v[0],q[1]-v[1])});
+  }
+  return{runs,all,cap};
+}
+const rim=r=>r.outline?r.width*r.outlineWidth/1e4:0; // outline thickness in cells
+const scratch=document.createElement('canvas'),sc=scratch.getContext('2d');
+// Needs a see-through layer of its own unless the line is solid, so gaps show whatever is behind it.
+function drawLine(c,S,r){
+  // the outline is centered on the line's edge, so full-width lines in neighboring cells share one border
+  const T=r.width/100,o=rim(r),w=T-o,u=Math.max(T,.3),m=c.getTransform(),px=1/Math.hypot(m.a,m.b);
+  const line=(x,path,width,color,dash=[],cap=S.cap)=>{x.lineJoin='round';x.lineWidth=width;x.strokeStyle=color;x.setLineDash(dash);x.lineCap=cap;x.stroke(path)};
+  const cut=(width,cap)=>{c.globalCompositeOperation='destination-out';line(c,S.all,width,'#000',[],cap);c.globalCompositeOperation='source-over'};
+  c.save();
+  if(r.outline){
+    line(c,S.all,T+o,r.outlineColor);
+    // leave the outline a pixel wider inside, so the line overlaps it and no background shows at the join
+    if(r.style!=='solid')cut(Math.max(w*.5,w-2*px));
+  }
+  if(r.style==='solid')line(c,S.all,w,r.color);
+  else if(r.style==='double'){line(c,S.all,w,r.color);cut(w*.36,'butt')}
+  else if(r.style==='dotted'){
+    for(const run of S.runs){const n=Math.max(1,Math.round(run.len/(w*1.5)));line(c,trace2(new Path2D(),run),w,r.color,[0,run.len/n-1e-4],'round')}
+  }else{
+    // the pattern is stretched a little so every run starts and ends on a full dash, then trimmed to the rounded ends
+    const D={dashed:[1.5,.7],bars:[.2,.2],dashdot:[1.5,.45,.4,.45]}[r.style].map(v=>v*u),per=D.reduce((a,b)=>a+b),round=S.cap==='round',more=round?w/2:0;
+    scratch.width=c.canvas.width;scratch.height=c.canvas.height;sc.setTransform(m);
+    for(const run of S.runs){
+      const L=run.len+(run.loop?0:2*more),k=run.loop?L/(Math.max(1,Math.round(L/per))*per):L/(Math.max(0,Math.round((L-D[0])/per))*per+D[0]);
+      line(sc,trace2(new Path2D(),run,more),w,r.color,D.map(v=>v*k),'butt');
+    }
+    if(round){sc.globalCompositeOperation='destination-in';line(sc,S.all,w,'#000')}
+    c.setTransform(1,0,0,1,0,0);c.drawImage(scratch,0,0);
+  }
+  c.restore();
+}
+// angle is the direction of the track at the stop, which tabs stick out from
+function drawStop(c,x,y,angle,r){
+  const T=r.width/100,k=r.shape;
+  let d={small:Math.max(.36,T*.7),large:Math.max(.7,T*1.25),square:Math.max(.55,T),diamond:Math.max(.75,T*1.35),tab:0}[k];
+  // a matching stop needs a white border where it would otherwise vanish into the line
+  let ring=r.match?(k!=='tab'&&(T===1||d<=T)?WHITE:null):r.ink===BLACK?WHITE:BLACK;
+  const fill=r.match?r.color:r.ink,edge=k==='diamond'?1.4:1;let b=ring?Math.max(.045,d*.1):0;
+  // a matching stop carries the route's outline around it, unless that is the line's own color and would hide it
+  if(r.match&&r.outline&&(r.outlineColor!==r.color||!ring)){ring=r.outlineColor;b=rim(r);d+=2*b*edge}
+  c.save();c.translate(x,y);
+  if(k==='tab'){
+    const len=Math.max(.3,T*.6),wide=Math.max(.24,T*.55),in0=T/2-rim(r)/2-.01;
+    c.save();c.rotate(angle);
+    if(ring){c.fillStyle=ring;c.fillRect(-wide/2-b,-in0,wide+2*b,-(T/2-in0+len+b))}
+    const root=in0-Math.min(.05,T*.12); // reach a little into the line so no seam shows
+    c.fillStyle=fill;c.fillRect(-wide/2,-root,wide,-(T/2-root+len));
+    c.restore();
+  }else{
+    const shape=s=>{
+      c.beginPath();
+      if(k==='square')c.rect(-s/2,-s/2,s,s);
+      else if(k==='diamond'){c.moveTo(0,-s/2);c.lineTo(s/2,0);c.lineTo(0,s/2);c.lineTo(-s/2,0);c.closePath()}
+      else c.arc(0,0,s/2,0,7);
+      c.fill();
+    };
+    if(ring){c.fillStyle=ring;shape(d)}
+    c.fillStyle=fill;shape(d-2*b*edge);
+  }
+  const text=r.text.trim();
+  if(text){
+    c.font='700 100px Archivo,Helvetica,Arial,sans-serif';c.textAlign='center';c.textBaseline='alphabetic';
+    // centered on the ink of the letters, not their spacing, and never taller than half the stop
+    const m=c.measureText(text),L=m.actualBoundingBoxLeft,R=m.actualBoundingBoxRight,w=L+R,h=c.measureText('H').actualBoundingBoxAscent,D=d-2*b;
+    // with tabs the text sits on the line itself: keep it inside at any angle, on a solid patch if the line has gaps
+    const band=T-rim(r),cs=Math.abs(Math.cos(angle)),sn=Math.abs(Math.sin(angle));
+    const z=k==='tab'?Math.min(band*.64/(w*sn+h*cs),.85/w):k==='square'?Math.min(.52*D/h,.72*D/w):k==='diamond'?Math.min(.4*D/h,.8*D/(w+h)):Math.min(.5*D/h,.78*D/Math.hypot(w,h));
+    if(k==='tab'&&r.style!=='solid'){
+      const len=z*(w*cs+h*sn)+.16;
+      c.save();c.rotate(angle);c.fillStyle=r.color;c.fillRect(-len/2,-band/2-.01,len,band+.02);c.restore();
+    }
+    c.scale(z,z);c.fillStyle=over(k==='tab'?r.color:fill);c.fillText(text,(L-R)/2,h/2);
+  }
+  c.restore();
+}
+
+/* ---------- track: each route keeps the steps between neighboring cells ---------- */
+const STEP=[[1,0],[1,1],[0,1],[-1,1]],paths=new WeakMap();
+const link=(a,b)=>{ // "x,y,direction", always written from the same end
+  if(b[1]<a[1]||(b[1]===a[1]&&b[0]<a[0]))[a,b]=[b,a];
+  return a+','+STEP.findIndex(d=>d[0]===b[0]-a[0]&&d[1]===b[1]-a[1]);
+};
+const ends=k=>{const[x,y,d]=k.split(',').map(Number);return[[x,y],[x+STEP[d][0],y+STEP[d][1]]]};
+const stacked=()=>[...routes].sort((a,b)=>a.z-b.z); // bottom to top: the route drawn on last is on top
+const topZ=()=>Math.max(-1,...routes.map(r=>r.z));
+const raise=r=>{const all=isHub(r)?hubs:routes;if(all.some(o=>o!==r&&o.z>=r.z))r.z=Math.max(...all.map(o=>o.z))+1};
+const inside=([x,y])=>x>=0&&y>=0&&x<W&&y<H;
+function trim(r){for(const k of r.track)if(!ends(k).every(inside))r.track.delete(k);for(const c of r.dots)if(!inside(c.split(',').map(Number)))r.dots.delete(c);prune(r);paths.delete(r)}
+const between=([x,y],[X,Y])=>{const n=Math.max(Math.abs(X-x),Math.abs(Y-y));return Array.from({length:n+1},(_,i)=>n?[Math.round(x+(X-x)*i/n),Math.round(y+(Y-y)*i/n)]:[x,y])};
+// A cell clicked on its own is a dot until something connects to it.
+let lifted=null,kept,keptDots,keptStops,stroke,tip={};
+const apart=(a,b)=>Math.max(Math.abs(a[0]-b[0]),Math.abs(a[1]-b[1]));
+function neighbors(r){
+  const m=new Map([...r.dots].map(c=>[c,[]]));
+  for(const k of r.track){const[a,b]=ends(k).map(String);m.has(a)||m.set(a,[]);m.has(b)||m.set(b,[]);m.get(a).push(b);m.get(b).push(a)}
+  return m;
+}
+function prune(r){if(r.stops.size){const m=neighbors(r);for(const c of r.stops)if(!m.has(c))r.stops.delete(c)}}
+// A station belongs to the line on top when it is placed, and keeps that line for good. A cell holds one
+// station, and only Erase removes it. A tap just beside a line counts if no line is in the cell itself.
+const owner=c=>routes.find(r=>r.stops.has(''+c));
+function stopTarget(p){const t=lineAt(p);return t&&!owner(t.c)?t:null}
+function lineAt(p){
+  const order=stacked().reverse().map(r=>({r,m:neighbors(r)}));
+  const hit=order.find(o=>o.m.has(''+p));if(hit)return{r:hit.r,c:p};
+  let best=null;
+  for(const{r,m}of order)for(const k of m.keys()){
+    const c=k.split(',').map(Number),far=Math.hypot(c[0]-p[0],c[1]-p[1]);
+    if(apart(c,p)===1&&(!best||far<best.far))best={r,c,far};
+  }
+  return best;
+}
+function placeStop(p){
+  const t=stopTarget(p);if(!t)return;
+  t.r.stops.add(''+t.c);redraw();keep();
+}
+// always the center of the cell, turned to face the way the line is heading
+function disc(c,x,y,r){
+  const R=r.width/200,dot=(q,f)=>{c.fillStyle=f;c.beginPath();c.arc(x,y,q,0,7);c.fill()};
+  if(r.outline)dot(R+rim(r)/2,r.outlineColor);
+  dot(R-rim(r)/2,r.color);
+}
+function heading(r,cell,m){
+  const list=(m.get(''+cell)||[]).map(q=>q.split(',').map((v,i)=>v-cell[i])).map(([x,y])=>[x/Math.hypot(x,y),y/Math.hypot(x,y)]);
+  let dir=list[0]||[1,0],best=.5;
+  list.forEach((a,i)=>list.slice(i+1).forEach(b=>{const v=[a[0]-b[0],a[1]-b[1]],n=Math.hypot(...v);if(n>best){best=n;dir=v}}));
+  let angle=Math.atan2(dir[1],dir[0]);
+  if(angle>Math.PI/2+1e-6)angle-=Math.PI;else if(angle<=-Math.PI/2+1e-6)angle+=Math.PI;
+  return angle;
+}
+function stopAt(c,r,cell,m){
+  drawStop(c,cell[0]+.5,cell[1]+.5,heading(r,cell,m),r);
+}
+function settle(r){
+  for(const k of r.track)for(const c of ends(k))r.dots.delete(''+c);
+  prune(r);paths.delete(r);redraw();keep();
+}
+function beginTrack(p){
+  const r=pen();kept=new Set(r.track);keptDots=new Set(r.dots);keptStops=new Set(r.stops);
+  lifted=null;
+  if(tool==='untrack'){
+    // tapping a station erases only the station; dragging on from there erases the picked route's line
+    const o=!isHub(r)&&owner(p); // with a transfer style picked, only the transfer is erased
+    if(o){o.stops.delete(''+p);lifted={r:o,c:''+p};redraw();keep()}else wipe(r,[p]);
+    return p;
+  }
+  raise(r);
+  const m=neighbors(r),cell=c=>c.split(',').map(Number),old=m.has(''+p);
+  // two loose ends may be joined unless that would fold a short piece back onto itself
+  const joinable=(a,b)=>{
+    const seen=new Set([''+a]),todo=[''+a];
+    while(todo.length)for(const c of m.get(todo.pop()))if(!seen.has(c)){seen.add(c);todo.push(c)}
+    return!seen.has(''+b)||seen.size>6;
+  };
+  const last=tip.r===r&&m.has(''+tip.c)&&apart(tip.c,p)===1?tip.c:null;
+  // a transfer only carries on from the cell just painted, so neighboring transfers stay apart
+  const loose=isHub(r)?[]:[...m].filter(([c,l])=>l.length<2&&apart(cell(c),p)===1).map(([c])=>cell(c))
+    .sort((a,b)=>Math.hypot(a[0]-p[0],a[1]-p[1])-Math.hypot(b[0]-p[0],b[1]-p[1]));
+  let anchor=p;tip={r,c:p};
+  if(old){
+    if(last&&m.get(''+p).length<2&&m.get(''+last).length<2&&!m.get(''+p).includes(''+last)&&joinable(last,p))r.track.add(link(last,p));
+    stroke=[p];
+  }else{
+    const near=last||loose[0];
+    if(near){
+      anchor=near;stroke=[near,p];r.track.add(link(near,p));
+      const far=loose.find(c=>apart(c,near)===2&&joinable(near,c)); // the click filled a one-cell gap
+      if(far)r.track.add(link(p,far));
+    }else{stroke=[p];r.dots.add(''+p)}
+  }
+  settle(r);return anchor;
+}
+function wipe(r,list){
+  const gone=new Set(list.map(String)),left=[];
+  for(const k of r.track){const e=ends(k).map(String);if(e.some(c=>gone.has(c))){r.track.delete(k);left.push(...e)}}
+  for(const c of left)r.dots.add(c);
+  for(const c of gone)r.dots.delete(c);
+  settle(r);
+}
+function moveTrack(a,b){
+  const r=pen();let list=between(a,b);
+  if(from){const n=list.findIndex(c=>!inside(c));if(n>=0)list=list.slice(0,n)}
+  const end=list[list.length-1]||a;
+  if(lifted){if(lifted.r!==r)lifted.r.stops.add(lifted.c);lifted=null}
+  if(tool==='untrack'){if(from){r.track=new Set(kept);r.dots=new Set(keptDots);r.stops=new Set(keptStops)}wipe(r,list);return end}
+  if(from)stroke=list;
+  else for(const c of list){
+    const cell=[Math.max(0,Math.min(W-1,c[0])),Math.max(0,Math.min(H-1,c[1]))];
+    for(const q of between(stroke[stroke.length-1],cell).slice(1)){
+      const n=stroke.length,u=stroke[n-2];
+      if(u&&u[0]===q[0]&&u[1]===q[1])stroke.pop();                                              // backing up undoes
+      else if(u&&Math.max(Math.abs(u[0]-q[0]),Math.abs(u[1]-q[1]))===1&&!(isHub(r)&&owner(stroke[n-1])))stroke[n-1]=q;            // tight corners become slopes
+      else stroke.push(q);
+    }
+  }
+  r.track=new Set(kept);
+  for(let i=1;i<stroke.length;i++)r.track.add(link(stroke[i-1],stroke[i]));
+  r.dots=new Set(keptDots);if(stroke.length===1)r.dots.add(''+stroke[0]);
+  tip={r,c:stroke[stroke.length-1]};settle(r);
+  return end;
+}
+// joins the steps into the longest runs it can, straightest way through each junction; every bend is exactly at a cell's center
+function pathOf(r){
+  const key=r.width+'|'+[...r.stops].join(' ');
+  if(paths.get(r)?.key===key)return paths.get(r).S;
+  const at=new Map(),runs=[];
+  const add=(c,d,k)=>{at.has(''+c)||at.set(''+c,[]);at.get(''+c).push({d,k})};
+  for(const k of r.track){const[a,b]=ends(k),d=+k.split(',')[2];add(a,d,k);add(b,d+4,k)}
+  const next=new Map();
+  for(const[c,list]of at){
+    const pairs=[];
+    list.forEach((a,i)=>list.slice(i+1).forEach(b=>{const t=Math.abs(a.d-b.d);pairs.push([Math.min(t,8-t),a,b])}));
+    pairs.sort((a,b)=>b[0]-a[0]);
+    const used=new Set();
+    for(const[t,a,b]of pairs)if(!used.has(a)&&!used.has(b)&&(list.length===2||t>=3)){used.add(a).add(b);next.set(c+'|'+a.k,b.k);next.set(c+'|'+b.k,a.k)}
+  }
+  const seen=new Set();
+  const walk=(c,k)=>{
+    const pts=[c];
+    while(k&&!seen.has(k)){seen.add(k);const[a,b]=ends(k);c=''+a===''+c?b:a;pts.push(c);k=next.get(c+'|'+k)}
+    let loop=!!k&&pts.length>3;if(loop)pts.pop();
+    const n=pts.length,p=pts.filter((q,i)=>{
+      if(!loop&&(i===0||i===n-1))return true;
+      const u=pts[(i+n-1)%n],v=pts[(i+1)%n];return q[0]-u[0]!==v[0]-q[0]||q[1]-u[1]!==v[1]-q[1];
+    }).map(q=>[q[0]+.5,q[1]+.5]);
+    // a loose end runs on past the center to fill its cell, unless a station finishes it off
+    if(!loop)for(const[i,j]of[[0,1],[p.length-1,p.length-2]]){
+      const c=pts[i?n-1:0],d=Math.hypot(p[i][0]-p[j][0],p[i][1]-p[j][1]),far=Math.max(0,.45-r.width/200);
+      if(at.get(''+c).length===1&&!r.stops.has(''+c))p[i]=[p[i][0]+(p[i][0]-p[j][0])/d*far,p[i][1]+(p[i][1]-p[j][1])/d*far];
+    }
+    runs.push({pts:p,loop});
+  };
+  for(const k of r.track)for(const c of ends(k))if(!seen.has(k)&&!next.has(c+'|'+k))walk(c,k);
+  for(const k of r.track)if(!seen.has(k))walk(ends(k)[0],k);
+  const S=shape(runs);paths.set(r,{key,S});return S;
+}
+function onto(canvas,cellPx,draw){
+  const k=devicePixelRatio||1,w=canvas.clientWidth,h=canvas.clientHeight;
+  if(!w)return;
+  canvas.width=w*k;canvas.height=h*k;
+  const c=canvas.getContext('2d');c.setTransform(k*cellPx,0,0,k*cellPx,0,0);draw(c,w/cellPx,h/cellPx);
+}
+
+/* ---------- routes tab ---------- */
+const fresh=n=>({id:Date.now().toString(36)+n,name:'Route '+n,color:'#e1251b',style:'solid',width:50,outline:false,outlineColor:BLACK,outlineWidth:12,shape:'small',match:false,ink:BLACK,text:'',track:new Set(),dots:new Set(),stops:new Set(),z:n,slant:false});
+const current=()=>routes.find(r=>r.id===open);
+const buttons=(list,key)=>list.map(([v,n])=>`<button data-k="${key}" data-v="${v}"><canvas></canvas>${n}</button>`).join('');
+const EDITOR=`<label>Name<input id="r-name" type="text" maxlength="60" autocomplete="off"></label>
+<canvas id="sample" role="img" aria-label="Sample of this route"></canvas>
+<section aria-label="Line"><h3>Line</h3>
+  <button class="hue" id="r-color"><i></i>Color</button>
+  <div class="opts">${buttons(STYLES,'style')}</div>
+  <label>Thickness<output id="o-width"></output><input id="r-width" type="range" min="12.5" max="100" step="12.5"></label>
+</section>
+<section aria-label="Outline"><h3>Outline</h3>
+  <label class="check"><input id="r-outline" type="checkbox">Show outline</label>
+  <div id="out" class="edit" style="padding:0"><button class="hue" id="r-outlineColor"><i></i>Color</button>
+  <label>Thickness, as a share of the line<output id="o-outlineWidth"></output><input id="r-outlineWidth" type="range" min="4" max="30" step="2"></label></div>
+</section>
+<section aria-label="Stations"><h3>Stations</h3>
+  <div class="opts">${buttons(SHAPES,'shape')}</div>
+  <label class="check"><input id="r-match" type="checkbox">Match line color</label>
+  <div class="pair" id="inks"><button data-k="ink" data-v="${BLACK}">Black</button><button data-k="ink" data-v="${WHITE}">White</button></div>
+</section>
+<section aria-label="Overlay"><h3>Overlay</h3>
+  <label>Text on every stop<input id="r-text" type="text" maxlength="3" autocomplete="off" spellcheck="false"></label>
+  <small>Up to 3 characters. Shrinks to fit the stop.</small>
+</section>
+<button class="del" id="r-del">Delete route</button>`;
+function listRoutes(){
+  $('list').innerHTML='';
+  for(const r of routes){
+    const box=document.createElement('div'),on=r.id===open;box.className='route';
+    box.innerHTML=`<button aria-expanded="${on}"><i></i><span></span><svg viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></svg></button>`+(on?`<div class="edit">${EDITOR}</div>`:'');
+    box.firstChild.onclick=()=>{open=on?null:r.id;if(open)penId=open;listRoutes();keep();[...$('list').children][routes.indexOf(r)].firstChild.focus()};
+    $('list').append(box);
+    title(box,r);
+  }
+  if(current())wire(current());
+}
+const isHub=r=>hubs.includes(r);
+const pen=()=>[...routes,...hubs].find(r=>r.id===penId)||routes[0]||hubs[0]; // the route being drawn
+const arm=()=>pick(tab==='names'?'name':tab==='text'?'text':tab==='draw'&&pen()?'track':null);
+function listPens(){
+  const has=!!pen();$('none').hidden=has;$('pens').hidden=!has;for(const c of['.tools','.pad','.clears'])$('drawing').querySelector(c).hidden=!has;
+  $('d-guide').checked=$('guide').checked;
+  $('pens').innerHTML='';
+  for(const r of[...routes,...hubs]){
+    if(r===hubs[0]){const t=document.createElement('h3');t.textContent='Transfers';$('pens').append(t)}
+    const b=document.createElement('button');b.innerHTML='<canvas></canvas><span></span>';
+    b.lastChild.textContent=r.name.trim()||(isHub(r)?'Unnamed transfer':'Unnamed route');b.setAttribute('aria-pressed',r===pen());
+    b.onclick=()=>{
+      penId=r.id;for(const x of $('pens').querySelectorAll('button'))x.setAttribute('aria-pressed',x===b);
+      if(!tool||(isHub(r)&&tool==='stop'))pick('track');redraw();keep();
+    };
+    $('pens').append(b);
+    onto(b.firstChild,20,(c,w,h)=>{
+      if(!isHub(r)){drawLine(c,shape([{pts:[[.5,h/2],[w-.5,h/2]]}]),r);return}
+      if(r.kind==='outline')b.firstChild.style.background=colors.base;
+      c.translate(w/2-1,h/2-.5);drawHub(c,{...r,linkSize:Math.min(r.linkSize,125),size:Math.min(r.size,100),track:new Set(['0,0,0']),dots:new Set()},()=>({text:''}));
+    });
+  }
+}
+for(const b of document.querySelectorAll('[data-m]'))b.onclick=()=>pick(tool===b.dataset.m?null:b.dataset.m);
+twice($('clear-stops'),'Clear stations?',()=>{for(const r of routes)r.stops.clear();pruneNames();redraw();keep()});
+twice($('clear-all'),'Clear everything?',()=>{for(const r of[...routes,...hubs]){r.track.clear();r.dots.clear();settle(r)}pruneNames()});
+$('d-guide').onchange=e=>{$('guide').checked=e.target.checked;keep()};
+function title(box,r){box.querySelector('span').textContent=r.name.trim()||'Unnamed route';box.querySelector('i').style.background=r.color}
+function wire(r){
+  const box=$('sample').closest('.route'),set=(k,v)=>{r[k]=v;show();redraw();keep()};
+  for(const k of['name','text']){$('r-'+k).value=r[k];$('r-'+k).oninput=e=>set(k,k==='text'?[...e.target.value].slice(0,3).join(''):e.target.value)}
+  for(const k of['width','outlineWidth']){$('r-'+k).value=r[k];$('r-'+k).oninput=e=>set(k,+e.target.value)}
+  for(const k of['outline','match']){$('r-'+k).checked=r[k];$('r-'+k).onchange=e=>set(k,e.target.checked)}
+  $('r-color').onclick=()=>openPicker('Line color',r.color,c=>set('color',c));
+  $('r-outlineColor').onclick=()=>openPicker('Outline color',r.outlineColor,c=>set('outlineColor',c));
+  for(const b of box.querySelectorAll('[data-k]'))b.onclick=()=>set(b.dataset.k,b.dataset.v);
+  twice($('r-del'),'Delete this route?',()=>{routes=routes.filter(x=>x!==r);pruneNames();open=null;listRoutes();redraw();keep();$('add').focus()});
+  show();
+}
+function show(){
+  const r=current();if(!r||!$('sample')||tab!=='routes')return;
+  const box=$('sample').closest('.route');title(box,r);
+  $('o-width').textContent=r.width+'%';$('o-outlineWidth').textContent=r.outlineWidth+'%';
+  $('out').hidden=!r.outline;$('inks').hidden=r.match;
+  $('r-color').firstChild.style.background=r.color;$('r-outlineColor').firstChild.style.background=r.outlineColor;
+  $('sample').style.background=colors.base;
+  for(const b of box.querySelectorAll('[data-k]')){
+    const k=b.dataset.k,v=b.dataset.v;b.setAttribute('aria-pressed',r[k]===v);
+    if(k==='style')onto(b.firstChild,20,(c,w,h)=>{const p=shape([{pts:[[.4,h/2],[w-.4,h/2]]}]);drawLine(c,p,{...r,style:v,width:50,outline:false})});
+    if(k==='shape')onto(b.firstChild,24,(c,w,h)=>{const q={...r,shape:v,width:37.5,outline:false,style:'solid',text:''},y=h/2+(v==='tab'?.15:0);drawLine(c,shape([{pts:[[.4,y],[w-.4,y]]}]),q);drawStop(c,w/2,y,0,q)});
+  }
+  // shrink the sample only when a thick line with big stations wouldn't fit
+  const T=r.width/100,o=rim(r),side=Math.max(.4,T*.7+o*1.4),top=r.shape==='tab'?T/2+Math.max(.3,T*.6)+Math.max(o,.05):side;
+  onto($('sample'),Math.min(36,$('sample').clientHeight/(top+side+1.6)),(c,w,h)=>{
+    const m=w/2,mid=(h+top-side)/2,t=mid-.7,b=mid+.7;
+const p=shape([{pts:[[.6,t],[m-.7,t],[m+.7,b],[w-.6,b]]}]);
+    drawLine(c,p,r);
+    drawStop(c,1.4,t,0,r);drawStop(c,m,mid,Math.PI/4,r);drawStop(c,w-1.4,b,0,r);
+  });
+}
+$('add').onclick=()=>{
+  let n=routes.length+1;while(routes.some(r=>r.name==='Route '+n))n++;
+  const f=fresh(n),r={...f,...routes[routes.length-1],id:f.id,name:f.name,z:topZ()+1,track:f.track,dots:f.dots,stops:f.stops}; // looks like the route before it
+  routes.push(r);open=penId=r.id;listRoutes();keep();
+  $('list').lastChild.scrollIntoView({block:'start'});
+};
+const so=new ResizeObserver(show);so.observe($('routes'));
+
+/* ---------- transfers ---------- */
+// Four kinds: "shared" puts one bubble around neighboring stations, "linked" gives each its own bubble that
+// overlaps the next, "merged" is the same with only the outer edge outlined, and "outline" only draws a line around them. Cells without a station become a thin connector.
+// station(cell) gives the route whose station is there. Returns the stations whose circles it replaces.
+const apiece=h=>h.kind==='linked'||h.kind==='merged'; // one bubble per station, wide enough to overlap
+const sizeKey=h=>apiece(h)?'linkSize':'size';
+function drawHub(c,h,station){
+  const isStop=k=>!!station(k),linked=h.kind==='linked',single=apiece(h),hollow=h.kind==='outline';
+  const B=h[sizeKey(h)]/100,C=Math.min(h.width/100,B),o=h.outline||hollow?B*h.outlineWidth/100:0,oc=Math.min(o,C*.7),m=neighbors(h);
+  if(!m.size)return[];
+  const big=new Set(),thin=new Set(),stops=[...m.keys()].filter(isStop),all=new Set(m.keys()),xy=k=>k.split(',').map(v=>+v+.5);
+  for(const k of h.track){
+    const pair=ends(k).every(e=>isStop(''+e));
+    if(!pair)thin.add(k);else if(!single)big.add(k);
+    else if(Math.hypot(...STEP[k.split(',')[2]])>=B)thin.add(k); // diagonal neighbors can be too far apart to overlap
+  }
+  const line=(track,width)=>pathOf({track,width,stops:all}),bubble=line(big,h.size),link=line(thin,C*100);
+  const bare=[...h.dots].filter(k=>!isStop(k)),alone=single?stops:stops.filter(k=>!m.get(k).some(isStop)),round=h.shape==='round';
+  const connector=(c,color,t)=>{
+    c.strokeStyle=c.fillStyle=color;c.lineWidth=t;c.lineCap=c.lineJoin='round';if(thin.size)c.stroke(link.all);
+    for(const k of bare){c.beginPath();c.arc(...xy(k),t/2,0,7);c.fill()}
+  };
+  const one=(c,k,color,b)=>{const[x,y]=xy(k);c.fillStyle=color;c.beginPath();if(round)c.arc(x,y,b/2,0,7);else c.rect(x-b/2,y-b/2,b,b);c.fill()};
+  const bubbles=(c,color,b)=>{
+    c.strokeStyle=color;c.lineWidth=b;c.lineCap=round?'round':'square';c.lineJoin=round?'round':'miter';if(big.size)c.stroke(bubble.all);
+    for(const k of alone)one(c,k,color,b);
+  };
+  c.save();c.setLineDash([]);
+  if(hollow){
+    const w=c.canvas.width,t=c.canvas.height;
+    if(layer.width!==w||layer.height!==t){layer.width=w;layer.height=t}
+    lay.save();lay.setTransform(1,0,0,1,0,0);lay.clearRect(0,0,w,t);lay.setTransform(c.getTransform());lay.setLineDash([]);
+    connector(lay,h.outlineColor,C+oc);bubbles(lay,h.outlineColor,B+o);
+    lay.globalCompositeOperation='destination-out';connector(lay,'#000',C-oc);bubbles(lay,'#000',B-o);
+    lay.restore();
+    c.setTransform(1,0,0,1,0,0);c.drawImage(layer,0,0);c.restore();return[];
+  }
+  if(linked||!h.match){ // the connector is finished first and the bubbles close over it
+    if(oc)connector(c,h.outlineColor,C+oc);
+    connector(c,h.match?h.color:h.line,C-oc);
+    if(linked)for(const k of alone){if(o)one(c,k,h.outlineColor,B+o);one(c,k,h.color,B-o)}
+    else{if(o)bubbles(c,h.outlineColor,B+o);bubbles(c,h.color,B-o)}
+  }else{ // connector and bubbles open into each other
+    if(o){connector(c,h.outlineColor,C+oc);bubbles(c,h.outlineColor,B+o)}
+    connector(c,h.color,C-oc);bubbles(c,h.color,B-o);
+  }
+  for(const k of stops){
+    const text=station(k).text.trim();if(!text)continue;
+    c.save();c.translate(...xy(k));c.font='700 100px Archivo,Helvetica,Arial,sans-serif';c.textAlign='center';c.textBaseline='alphabetic';
+    const M=c.measureText(text),L=M.actualBoundingBoxLeft,R=M.actualBoundingBoxRight,D=Math.min(1,B-o),cap=c.measureText('H').actualBoundingBoxAscent,z=Math.min(.5*D/cap,.78*D/Math.hypot(L+R,cap));
+    c.scale(z,z);c.fillStyle=over(h.color);c.fillText(text,(L-R)/2,cap/2);c.restore();
+  }
+  c.restore();
+  return stops;
+}
+const KINDS=[['shared','Shared'],['linked','Linked'],['merged','Merged'],['outline','Outline']];
+const freshHub=n=>({id:'t'+Date.now().toString(36)+n,name:'Transfer '+n,color:WHITE,kind:'shared',shape:'round',size:87.5,linkSize:125,
+  outline:true,outlineColor:BLACK,outlineWidth:12,width:37.5,match:true,line:BLACK,track:new Set(),dots:new Set(),stops:new Set(),z:n});
+const HUBEDITOR=`<label>Name<input id="t-name" type="text" maxlength="60" autocomplete="off"></label>
+<canvas id="t-sample" role="img" aria-label="Sample of this transfer style"></canvas>
+<section aria-label="Style"><h3>Style</h3>
+  <div class="opts two">${buttons(KINDS,'kind')}</div>
+  <div class="pair"><button data-k="shape" data-v="round">Round</button><button data-k="shape" data-v="square">Square</button></div>
+  <label>Size<output id="to-size"></output><input id="t-size" type="range" min="50" max="125" step="12.5"></label>
+  <button class="hue" id="t-color"><i></i>Fill color</button>
+</section>
+<section aria-label="Outline"><h3>Outline</h3>
+  <label class="check" id="t-showoutline"><input id="t-outline" type="checkbox">Show outline</label>
+  <div id="t-out" class="edit" style="padding:0"><button class="hue" id="t-outlineColor"><i></i>Color</button>
+  <label>Thickness, as a share of the bubble<output id="to-outlineWidth"></output><input id="t-outlineWidth" type="range" min="4" max="30" step="2"></label></div>
+</section>
+<section aria-label="Connector"><h3>Connector</h3>
+  <label>Thickness<output id="to-width"></output><input id="t-width" type="range" min="12.5" max="100" step="12.5"></label>
+  <label class="check" id="t-matchrow"><input id="t-match" type="checkbox">Match fill color</label>
+  <button class="hue" id="t-line"><i></i>Color</button>
+</section>
+<button class="del" id="t-del">Delete transfer style</button>`;
+const currentHub=()=>hubs.find(h=>h.id===openHub);
+function titleHub(box,h){box.querySelector('span').textContent=h.name.trim()||'Unnamed transfer';const i=box.querySelector('i'),bare=h.kind==='outline';i.style.background=bare?colors.base:h.color;i.style.borderColor=h.outline||bare?h.outlineColor:''}
+function listHubs(){
+  $('t-list').innerHTML='';
+  hubs.forEach((h,n)=>{
+    const box=document.createElement('div'),on=h.id===openHub;box.className='route';
+    box.innerHTML=`<button aria-expanded="${on}"><i></i><span></span><svg viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></svg></button>`+(on?`<div class="edit">${HUBEDITOR}</div>`:'');
+    box.firstChild.onclick=()=>{openHub=on?null:h.id;if(openHub)penId=openHub;listHubs();keep();$('t-list').children[n].firstChild.focus()};
+    $('t-list').append(box);titleHub(box,h);
+  });
+  const h=currentHub();if(!h)return;
+  const box=$('t-sample').closest('.route'),set=(k,v)=>{h[k]=v;showHub();redraw();keep()};
+  $('t-name').value=h.name;$('t-name').oninput=e=>set('name',e.target.value);
+  for(const k of['width','outlineWidth']){$('t-'+k).value=h[k];$('t-'+k).oninput=e=>set(k,+e.target.value)}
+  $('t-size').oninput=e=>set(sizeKey(h),+e.target.value);
+  for(const k of['outline','match']){$('t-'+k).checked=h[k];$('t-'+k).onchange=e=>set(k,e.target.checked)}
+  for(const[k,n]of[['color','Fill color'],['outlineColor','Outline color'],['line','Connector color']])$('t-'+k).onclick=()=>openPicker(n,h[k],c=>set(k,c));
+  for(const b of box.querySelectorAll('[data-k]'))b.onclick=()=>set(b.dataset.k,b.dataset.v);
+  twice($('t-del'),'Delete this style?',()=>{hubs=hubs.filter(x=>x!==h);pruneNames();openHub=null;listHubs();redraw();keep();$('t-add').focus()});
+  showHub();
+}
+function showHub(){
+  const h=currentHub();if(!h||!$('t-sample')||tab!=='hubs')return;
+  const box=$('t-sample').closest('.route');titleHub(box,h);
+  for(const k of['width','outlineWidth'])$('to-'+k).textContent=h[k]+'%';
+  // bubbles of their own have to be wider than a cell to overlap, so they keep a size of their own
+  const z=$('t-size'),linked=apiece(h),hollow=h.kind==='outline';
+  z.max=linked?150:125;z.min=linked?112.5:50;z.value=h[sizeKey(h)];$('to-size').textContent=h[sizeKey(h)]+'%';
+  $('t-color').hidden=$('t-showoutline').hidden=$('t-matchrow').hidden=hollow;
+  for(const k of['color','outlineColor','line'])$('t-'+k).firstChild.style.background=h[k];
+  $('t-out').hidden=!h.outline&&!hollow;$('t-line').hidden=h.match||hollow;
+  $('t-sample').style.background=colors.base;
+  for(const b of box.querySelectorAll('[data-k]')){
+    const k=b.dataset.k,v=b.dataset.v;b.setAttribute('aria-pressed',h[k]===v);
+    if(k==='kind'){
+      b.firstChild.style.background=colors.base;
+      onto(b.firstChild,16,(c,w,t)=>{c.translate(w/2-1,t/2-.5);if(v==='outline')['#e1251b','#1c5fc4'].forEach((f,i)=>{c.fillStyle=f;c.beginPath();c.arc(i+.5,.5,.24,0,7);c.fill()});drawHub(c,{...h,kind:v,size:Math.min(h.size,100),track:new Set(['0,0,0']),dots:new Set()},()=>({text:''}))});
+    }
+  }
+  // two lines side by side, a gap to cross, then a third
+  onto($('t-sample'),36,(c,w,t)=>{
+    c.translate((w-5)/2,t/2-.5);
+    const lines=[[0,'#e1251b'],[1,'#1c5fc4'],[4,'#2a8a4a']].map(([x,color],i)=>({...fresh(i+1),x,color,shape:'large',match:true,text:''+(i+1),width:37.5}));
+    for(const r of lines)drawLine(c,shape([{pts:[[r.x+.5,-3],[r.x+.5,4]]}],'butt'),r);
+    if(hollow)for(const r of lines)drawStop(c,r.x+.5,.5,Math.PI/2,r);
+    drawHub(c,{...h,track:new Set(['0,0,0','1,0,0','2,0,0','3,0,0']),dots:new Set()},k=>lines.find(r=>r.x+',0'===k));
+  });
+}
+$('t-add').onclick=()=>{
+  let n=hubs.length+1;while(hubs.some(h=>h.name==='Transfer '+n))n++;
+  const f=freshHub(n),h={...f,...hubs[hubs.length-1],id:f.id,name:f.name,z:Math.max(0,...hubs.map(x=>x.z))+1,track:f.track,dots:f.dots,stops:f.stops};
+  hubs.push(h);openHub=penId=h.id;listHubs();keep();
+  $('t-list').lastChild.scrollIntoView({block:'start'});
+};
+document.fonts?.load('700 100px Archivo').then(()=>{show();showHub();redraw()},()=>{});
+const to=new ResizeObserver(showHub);to.observe($('hubs'));
+
+/* ---------- names ---------- */
+// One name per station, kept under the station's cell; a transfer shares one name between all its stations.
+// mode "auto" finds its own spot and keeps it while it stays clear, "spot" is one the person tapped to, "free" was dragged.
+const LABELS=()=>({size:100,bigSize:130,weight:500,color:BLACK,caps:false,halo:true,big:true});
+const DIRS=[[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]]; // clockwise from the right
+const LIKE=[0,.42,.12,.45,.05,.44,.1,.4];                           // slight taste for right, left, above, below
+const GAP=.22;
+const at=k=>k.split(',').map(Number);
+function marker(r){ // how far a station reaches from its center, and its tab if it has one
+  const T=r.width/100,o=rim(r),d={small:Math.max(.36,T*.7),large:Math.max(.7,T*1.25),square:Math.max(.55,T),diamond:Math.max(.75,T*1.35),tab:0}[r.shape];
+  return{R:Math.max(d/2+(r.match&&r.outline?o:0),T/2+o/2),dot:d/2,tab:r.shape==='tab'?T/2+Math.max(.3,T*.6):0};
+}
+// stations gathered into the groups that share a name
+function groupStations(){
+  const groups=[],done=new Map(),nets=[...hubs].sort((a,b)=>b.z-a.z).map(h=>({h,m:neighbors(h)}));
+  for(const r of routes)for(const c of r.stops)if(!done.has(c)){
+    const net=nets.find(n=>n.m.has(c)),g={cells:[],nodes:[c],hub:net?.h||null};
+    if(net){const seen=new Set([c]);g.nodes=[c];for(const k of g.nodes)for(const n of net.m.get(k))if(!seen.has(n)){seen.add(n);g.nodes.push(n)}}
+    for(const k of g.nodes)if(!done.has(k)&&owner(k)){g.cells.push(k);done.set(k,g)}
+    g.key=g.cells.find(k=>names.get(k)?.text)||g.cells[0];groups.push(g);
+  }
+  return{groups,of:done};
+}
+// stops of a route in travelling order, from one of its loose ends
+function inOrder(r){
+  const m=neighbors(r),seen=new Set(),out=[];
+  for(const s of[...[...m.keys()].filter(k=>m.get(k).length<2),...m.keys()]){
+    const todo=[s];
+    while(todo.length){const k=todo.pop();if(seen.has(k))continue;seen.add(k);if(r.stops.has(k))out.push(k);todo.push(...m.get(k).filter(n=>!seen.has(n)))}
+  }
+  return out;
+}
+const NAMEFONT='Archivo,Helvetica,Arial,sans-serif',pencil=document.createElement('canvas').getContext('2d');
+function setText(text,big,wrap){
+  let lines=(labelStyle.caps?text.toLocaleUpperCase():text).split('\n').map(t=>t.trim()).filter(Boolean);
+  if(wrap&&lines.length===1){
+    const words=lines[0].split(/\s+/);let best=null;
+    for(let i=1;i<words.length;i++){const p=[words.slice(0,i).join(' '),words.slice(i).join(' ')],n=Math.max(p[0].length,p[1].length);if(!best||n<best.n)best={p,n}}
+    if(best)lines=best.p;
+  }
+  const weight=big&&labelStyle.big?700:labelStyle.weight,font=`${weight} 100px ${NAMEFONT}`;pencil.font=font;
+  const size=big?labelStyle.bigSize:labelStyle.size,z=size/1e4,widths=lines.map(t=>pencil.measureText(t).width*z),cap=pencil.measureText('H').actualBoundingBoxAscent*z,lead=1.08*size/100;
+  return{lines,widths,font,z,cap,lead,w:Math.max(...widths),h:cap+(lines.length-1)*lead};
+}
+// distance from a box, turned by rot, to a thick segment
+const REACH=9;
+function gapTo(b,s){
+  const near=b.w+b.h+REACH;
+  if(Math.min(s.a[0],s.b[0])-s.r-b.cx>near||b.cx-Math.max(s.a[0],s.b[0])-s.r>near||Math.min(s.a[1],s.b[1])-s.r-b.cy>near||b.cy-Math.max(s.a[1],s.b[1])-s.r>near)return REACH;
+  const c=Math.cos(b.rot),n=Math.sin(b.rot),into=([x,y])=>{x-=b.cx;y-=b.cy;return[x*c+y*n,y*c-x*n]},p=into(s.a),q=into(s.b),X=b.w/2,Y=b.h/2;
+  let t0=0,t1=1;const d=[q[0]-p[0],q[1]-p[1]];let hit=true;
+  for(const[i,m]of[[0,X],[1,Y]])if(Math.abs(d[i])<1e-9){if(Math.abs(p[i])>m)hit=false}else{let a=(-m-p[i])/d[i],e=(m-p[i])/d[i];if(a>e)[a,e]=[e,a];t0=Math.max(t0,a);t1=Math.min(t1,e)}
+  if(hit&&t0<=t1)return-s.r;
+  const box=([x,y])=>Math.hypot(Math.max(0,Math.abs(x)-X),Math.max(0,Math.abs(y)-Y)),L=d[0]**2+d[1]**2||1;
+  const corner=(x,y)=>{const t=Math.max(0,Math.min(1,((x-p[0])*d[0]+(y-p[1])*d[1])/L));return Math.hypot(p[0]+d[0]*t-x,p[1]+d[1]*t-y)};
+  return Math.min(box(p),box(q),corner(X,Y),corner(X,-Y),corner(-X,Y),corner(-X,-Y))-s.r;
+}
+function apartBy(a,b){ // largest gap along any side of either box
+  const near=(a.w+a.h+b.w+b.h)/2+1;if(Math.abs(a.cx-b.cx)>near||Math.abs(a.cy-b.cy)>near)return 1;
+  let most=-1e9;
+  for(const rot of[a.rot,a.rot+Math.PI/2,b.rot,b.rot+Math.PI/2]){
+    const x=Math.cos(rot),y=Math.sin(rot),half=o=>Math.abs(o.w/2*Math.cos(o.rot-rot))+Math.abs(o.h/2*Math.sin(o.rot-rot));
+    most=Math.max(most,Math.abs((a.cx-b.cx)*x+(a.cy-b.cy)*y)-half(a)-half(b));
+  }
+  return most;
+}
+const corners=b=>[[1,1],[1,-1],[-1,1],[-1,-1]].map(([i,j])=>{const x=i*b.w/2,y=j*b.h/2,c=Math.cos(b.rot),s=Math.sin(b.rot);return[b.cx+x*c-y*s,b.cy+x*s+y*c]});
+const onMap=b=>corners(b).every(([x,y])=>x>=0&&y>=0&&x<=W&&y<=H);
+function obstacles(){
+  const out=[],mid=k=>at(k).map(v=>v+.5);
+  for(const r of[...routes,...hubs]){
+    const hub=isHub(r),thick=(hub?r.width:r.width+rim(r)*100)/200;
+    if(r.track.size)for(const{pts,loop}of pathOf(r).runs)pts.forEach((q,i)=>{const v=pts[i-1]||(loop?pts[pts.length-1]:null);if(v)out.push({a:v,b:q,r:thick,of:r})});
+    for(const k of r.dots)out.push({a:mid(k),b:mid(k),r:thick});
+  }
+  const hubAt=new Map();for(const h of hubs)for(const c of neighbors(h).keys())if(!hubAt.has(c))hubAt.set(c,h);
+  for(const r of routes){
+    const m=marker(r),near=r.stops.size?neighbors(r):null;
+    for(const k of r.stops){
+      const c=mid(k),h=hubAt.get(k);
+      out.push({a:c,b:c,r:h?h[sizeKey(h)]/200*(h.shape==='square'?1.15:1):m.dot});
+      if(m.tab&&!h){const a=heading(r,at(k),near);out.push({a:c,b:[c[0]+Math.sin(a)*m.tab,c[1]-Math.cos(a)*m.tab],r:.12})}
+    }
+  }
+  return out;
+}
+// Where the text goes for a given spot: a direction, how far it is pushed out, and for a transfer how far it
+// slides along that side (0 is the middle). Every cell of the transfer counts, so the text always clears all of it.
+function boxAt(g,spot,t,slant){
+  const{x0,x1,y0,y1}=g.span,[ux,uy]=DIRS[spot.d],R=g.reach(spot.d),r=R+GAP+spot.k,slide=spot.s||0;
+  if(slant){const far=r*Math.SQRT2+t.h/2+t.w/2;return{cx:x0+ux*far*Math.SQRT1_2,cy:y0+uy*far*Math.SQRT1_2,w:t.w,h:t.h,rot:ux*uy*Math.PI/4}}
+  const mid=(a,b)=>(a+b)/2+slide*(b-a)/2,edge=(near,i,sign,all)=>{const v=g.pts.filter(near).map(p=>p[i]);return v.length?(sign>0?Math.max(...v):Math.min(...v)):all};
+  let cx,cy;
+  if(!uy){cy=mid(y0,y1);cx=edge(p=>Math.abs(p[1]-cy)<t.h/2+R+.1,0,ux,ux>0?x1:x0)+ux*(r+t.w/2)}
+  else if(!ux){cx=mid(x0,x1);cy=edge(p=>Math.abs(p[0]-cx)<t.w/2+R+.1,1,uy,uy>0?y1:y0)+uy*(r+t.h/2)}
+  else{cx=(ux>0?x1:x0)+ux*(r*.85+t.w/2);cy=(uy>0?y1:y0)+uy*(r*.85+t.h/2)}
+  return{cx,cy,w:t.w,h:t.h,rot:0};
+}
+let labels=[],labelsDirty=true,stationMap={groups:[],of:new Map()};
+function arrange(){
+  labelsDirty=false;labels=[];stationMap=groupStations();
+  const {groups,of}=stationMap;if(!names.size)return;
+  const solid=obstacles(),before=new Map();
+  for(const r of routes){let last=null;for(const c of inOrder(r)){const g=of.get(c);if(last&&last!==g&&!before.has(g))before.set(g,last);last=g}}
+  const jobs=[],dots=[...of].map(([k,g])=>{const c=at(k).map(v=>v+.5);return{a:c,b:c,r:0,g}});
+  for(const g of groups){
+    const n=names.get(g.key);if(!n?.text.trim())continue;
+    const r=owner(g.key),m=marker(r),h=g.hub,slant=r.slant&&!h;
+    const ang=m.tab&&!h?heading(r,at(g.key),neighbors(r)):null,out=ang===null?null:[Math.sin(ang),-Math.cos(ang)];
+    const side=d=>{const[x,y]=DIRS[d];return out?(x*out[0]+y*out[1])/Math.hypot(x,y):0};
+    g.reach=d=>h?h[sizeKey(h)]/200+(h.outline?h[sizeKey(h)]*h.outlineWidth/2e4:0):out&&side(d)>.5?m.tab:m.R;
+    g.side=side;
+    g.pts=g.nodes.map(k=>at(k).map(v=>v+.5));
+    const X=g.pts.map(p=>p[0]),Y=g.pts.map(p=>p[1]);
+    g.span={x0:Math.min(...X),x1:Math.max(...X),y0:Math.min(...Y),y1:Math.max(...Y)};
+    g.slides=d=>{const[ux,uy]=DIRS[d],long=ux&&uy?0:ux?g.span.y1-g.span.y0:g.span.x1-g.span.x0;return!long?[0]:long<3?[0,-1,1]:[0,-.5,.5,-1,1]};
+    jobs.push({g,n,slant,r});
+  }
+  const blocks=noteBlocks();
+  const clear=(b,near)=>onMap(b)&&blocks.every(q=>apartBy(b,q)>.12)&&near.every(s=>gapTo(b,s)>.06)&&labels.every(l=>apartBy(b,l)>.12);
+  const put=(j,b,t,spot,blocked=false)=>{const l={...b,t,spot,key:j.g.key,n:j.n,g:j.g,blocked,d:spot.d};labels.push(l);j.g.label=l};
+  const room=(b,near)=>{ // share of the space around the text that nothing uses
+    const local=near.filter(s=>gapTo(b,s)<2.5),names=labels.filter(l=>apartBy(b,l)<1),signs=blocks.filter(q=>apartBy(b,q)<1),boxed={...b,w:b.w+2.4,h:b.h+2.4},nx=Math.min(12,Math.ceil(boxed.w/.8)),ny=Math.min(8,Math.ceil(boxed.h/.8)),c=Math.cos(b.rot),s=Math.sin(b.rot);let free=0;
+    for(let i=0;i<=nx;i++)for(let k=0;k<=ny;k++){
+      const x=(i/nx-.5)*boxed.w,y=(k/ny-.5)*boxed.h,p={cx:b.cx+x*c-y*s,cy:b.cy+x*s+y*c,w:0,h:0,rot:0};
+      if(onMap(p)&&local.every(o=>gapTo(p,o)>0)&&signs.every(q=>apartBy(p,q)>0)&&names.every(l=>apartBy(p,l)>0))free++;
+    }
+    return free/((nx+1)*(ny+1));
+  };
+  // every direction at its best, best first; crowded ones come last
+  const rank=(j,wrap)=>{
+    const t=setText(j.n.text,!!j.g.hub,wrap),[kx,ky]=at(j.g.key),far=t.w+t.h+8+Math.max(...j.g.nodes.map(c=>apart(at(c),[kx,ky])));
+    const near=solid.filter(s=>gapTo({cx:kx+.5,cy:ky+.5,w:0,h:0,rot:0},s)<far),like=before.get(j.g)?.label?.d,list=[];
+    for(let d=0;d<8;d++){
+      if(j.slant&&!(d%2))continue;
+      let best=null;
+      const weigh=(spot,b,ok)=>{
+        // a name nearer to some other station than to its own would mislead
+        let own=1e9,from=null;for(const p of j.g.pts){const v=gapTo(b,{a:p,b:p,r:0});if(v<own){own=v;from=p}}
+        const other=Math.min(9,...dots.filter(o=>o.g!==j.g).map(o=>gapTo(b,o)));
+        const lost=other<own+.15;
+        // and one on the far side of another route's line is hard to follow
+        const co=Math.cos(b.rot),si=Math.sin(b.rot),qx=(from[0]-b.cx)*co+(from[1]-b.cy)*si,qy=(from[1]-b.cy)*co-(from[0]-b.cx)*si,lx=Math.max(-b.w/2,Math.min(b.w/2,qx)),ly=Math.max(-b.h/2,Math.min(b.h/2,qy));
+        const to=[b.cx+lx*co-ly*si,b.cy+lx*si+ly*co],lead={cx:(from[0]+to[0])/2,cy:(from[1]+to[1])/2,w:own,h:0,rot:Math.atan2(to[1]-from[1],to[0]-from[0])};
+        const past=ok&&(spot.k||j.g.hub)?new Set(near.filter(s=>s.of&&s.of!==j.r&&!isHub(s.of)&&!j.g.cells.some(c=>s.of.stops.has(c))&&gapTo(lead,s)<0).map(s=>s.of)).size:0;
+        const score=ok?4*room(b,near)-spot.k*.7-LIKE[d]-Math.abs(spot.s)*.3+(d===like?.45:0)+(j.g.side(d)>.5?.6:0)-(lost?3:0)-past*1.3:
+          -10-near.filter(s=>gapTo(b,s)<=.06).length-3*[...labels,...blocks].filter(l=>apartBy(b,l)<=.12).length-(onMap(b)?0:50);
+        if(!best||score>best.score)best={score,ok,lost,spot,b,t};
+      };
+      for(const s of j.g.slides(d)){
+        const try1=k=>{const spot={s,d,k,wrap};return[spot,boxAt(j.g,spot,t,j.slant)]};
+        let k=0,found=null;
+        for(;k<=3;k+=.25){ // slide out past lines in the way, but never past another name
+          const[spot,b]=try1(k);
+          if(clear(b,near)){found=[spot,b];break}
+          if(!onMap(b)||[...labels,...blocks].some(l=>apartBy(b,l)<=.12))break;
+        }
+        if(found)weigh(...found,true);else weigh(...try1(0),false);
+      }
+      list.push(best);
+    }
+    return list.sort((a,b)=>b.score-a.score);
+  };
+  arrange.rank=(key,wrap=false)=>{const j=jobs.find(j=>j.g.key===key),mine=labels.filter(l=>l.key===key);labels=labels.filter(l=>l.key!==key);const list=rank(j,wrap);labels.push(...mine);return list};
+  // names moved by hand come first, then those whose spot still works, then the rest
+  const rest=[];
+  for(const j of jobs)if(j.n.mode==='free'){
+    const t=setText(j.n.text,!!j.g.hub,false),[kx,ky]=at(j.g.key),{dx,dy}=j.n;
+    const d=Math.abs(dx)<=t.w/2?(dy<0?6:2):dx>0?0:4;
+    put(j,{cx:kx+.5+dx,cy:ky+.5+dy,w:t.w,h:t.h,rot:j.slant?-Math.PI/4:0},t,{s:0,d,k:0});
+  }else if(j.n.mode==='spot'){const t=setText(j.n.text,!!j.g.hub,j.n.spot.wrap);put(j,boxAt(j.g,j.n.spot,t,j.slant&&j.n.spot.d%2),t,j.n.spot)}
+  for(const j of jobs)if(j.n.mode==='auto'){
+    const s=j.n.spot;
+    if(s&&!!j.slant===!!s.slant&&!s.blocked){
+      const t=setText(j.n.text,!!j.g.hub,s.wrap),b=boxAt(j.g,s,t,j.slant);
+      const fits=j.g.slides(s.d).includes(s.s)&&clear(b,solid);
+      if(fits&&!(s.wrap&&j.n.fresh)){put(j,b,t,s);continue}
+    }
+    rest.push(j);
+  }
+  for(const j of rest){
+    let list=rank(j,false);
+    if((!list[0].ok||list[0].lost||list[0].spot.k>.6)&&/\S\s+\S/.test(j.n.text)&&!j.n.text.trim().includes('\n')){const two=rank(j,true);if(two[0].score>list[0].score+.3)list=two}
+    const w=list[0],spot={...w.spot,slant:!!j.slant,blocked:!w.ok||w.lost};if(!grab?.moved)j.n.spot=spot;put(j,w.b,w.t,spot,spot.blocked);
+  }
+  for(const j of jobs)delete j.n.fresh;
+}
+function drawNames(c){
+  if(labelsDirty)arrange();
+  for(const l of labels){
+    const t=l.t,auto=t.lines.length<2||l.n.align==='auto'?[0,1,7].includes(l.d)?'left':[3,4,5].includes(l.d)?'right':'center':l.n.align;
+    c.save();c.translate(l.cx,l.cy);c.rotate(l.rot);c.scale(t.z,t.z);
+    c.font=t.font;c.textAlign='left';c.textBaseline='alphabetic';c.lineJoin='round';
+    const each=f=>t.lines.forEach((s,i)=>f(s,((auto==='left'?-l.w/2:auto==='right'?l.w/2-t.widths[i]:-t.widths[i]/2))/t.z,(-l.h/2+t.cap+i*t.lead)/t.z));
+    if(labelStyle.halo){c.strokeStyle=colors.base;c.lineWidth=20;each((s,x,y)=>c.strokeText(s,x,y))}
+    c.fillStyle=labelStyle.color;each((s,x,y)=>c.fillText(s,x,y));
+    c.restore();
+  }
+}
+// guides shown only while naming: rings on unnamed stations, a dashed box on crowded names, the selection
+function drawNameGuides(c){
+  const ring=(g,color,wide,dash)=>{
+    c.strokeStyle=color;c.lineWidth=wide/cell;c.setLineDash(dash.map(v=>v/cell));
+    for(const k of g.cells){const[x,y]=at(k);c.beginPath();c.arc(x+.5,y+.5,Math.max(.72,9/cell),0,7);c.stroke()}
+  };
+  c.save();
+  for(const g of stationMap.groups)if(!names.get(g.key)?.text.trim())ring(g,'rgba(10,99,201,.55)',1.5,[3,3]);
+  const box=(l,color,dash)=>{c.save();c.translate(l.cx,l.cy);c.rotate(l.rot);c.strokeStyle=color;c.lineWidth=1.5/cell;c.setLineDash(dash.map(v=>v/cell));const p=.18+2/cell;c.strokeRect(-l.w/2-p,-l.h/2-p,l.w+2*p,l.h+2*p);c.restore()};
+  for(const l of labels)if(l.blocked)box(l,'#c8141b',[4,3]);
+  const g=chosen&&stationMap.of.get(chosen.cell);
+  if(g){ring(g,'#0a63c9',3,[]);const l=labels.find(l=>l.g===g);if(l)box(l,'#0a63c9',[])}
+  c.restore();
+}
+let chosen=null,grab=null,turns=null; // chosen: the station being named; turns: the spots a tapped name is cycling through
+const nameOf=g=>{if(!names.has(g.key))names.set(g.key,{text:'',mode:'auto',spot:null,dx:0,dy:0,align:'auto'});return names.get(g.key)};
+function choose(cellKey,focus){
+  const g=cellKey&&stationMap.of.get(cellKey);
+  if(g?.key!==turns?.key)turns=null;
+  chosen=g?{cell:cellKey}:null;showNames();redraw();
+  if(g&&focus&&(!names.get(g.key)?.text||document.activeElement===$('n-text'))){ // a named station leaves the keyboard down
+    $('n-text').focus({preventScroll:true});const n=$('n-text').value.length;$('n-text').setSelectionRange(n,n)}
+}
+const exact=e=>{const a=area.getBoundingClientRect();return[(e.clientX-a.left)/cell,(e.clientY-a.top)/cell]};
+function nameDown(e){
+  if(labelsDirty)arrange();
+  const[x,y]=exact(e),here=Math.floor(x)+','+Math.floor(y);
+  let label=null;
+  if(!stationMap.of.has(here)){
+    const slop=Math.min(.5,5/cell),p={cx:x,cy:y,w:0,h:0,rot:0};
+    label=[...labels].reverse().find(l=>apartBy(p,l)<slop)||null;
+  }
+  grab={label,x,y,moved:false};
+}
+function nameMove(e){
+  const[x,y]=exact(e),l=grab.label;if(!l)return;
+  if(!grab.moved&&Math.hypot(x-grab.x,y-grab.y)*cell<6)return;
+  if(!grab.moved){grab.moved=true;turns=null;chosen={cell:l.key}}
+  const[kx,ky]=at(l.key);
+  Object.assign(l.n,{mode:'free',dx:l.cx+x-grab.x-kx-.5,dy:l.cy+y-grab.y-ky-.5});
+  labelsDirty=true;redraw();
+}
+function nameUp(){
+  const{label:l,moved,x,y}=grab;grab=null;
+  if(moved){keep();showNames();redraw();return}
+  if(l){ // a tap moves the name to its next best spot, and after the last one back to auto
+    if(turns?.key!==l.key){
+      const same=(a,b)=>b&&a.s===b.s&&a.d===b.d&&a.k===b.k,now=l.n.mode==='free'?null:l.n.spot;
+      turns={key:l.key,i:0,list:arrange.rank(l.key).map(o=>o.spot).filter(s=>!same(s,now))};
+    }
+    const s=turns.list[turns.i++];
+    if(s)Object.assign(l.n,{mode:'spot',spot:s});else{Object.assign(l.n,{mode:'auto',spot:null});turns=null}
+    labelsDirty=true;const t=turns;chosen={cell:l.key};turns=t;showNames();redraw();keep();return;
+  }
+  const reach=Math.max(1.2,20/cell);let best=null;
+  for(const k of stationMap.of.keys()){const[a,b]=at(k),d=Math.hypot(a+.5-x,b+.5-y);if(d<reach&&(!best||d<best.d))best={k,d}}
+  choose(best?.k||null,true);
+}
+// names follow their station; one whose station is gone passes to another in the same transfer, or goes too
+function pruneNames(){
+  labelsDirty=true;if(!names.size)return;
+  const{groups,of}=groupStations();
+  for(const[k,n]of[...names])if(!of.has(k)){
+    names.delete(k);const g=groups.find(g=>g.nodes.includes(k));
+    if(g&&n.text&&!names.get(g.key)?.text)names.set(g.cells[0],{...n,mode:'auto',spot:null});
+  }
+  if(chosen&&!of.has(chosen.cell))chosen=null;
+}
+function showNames(){
+  if(tab!=='names')return;
+  if(labelsDirty)arrange();
+  const{groups,of}=stationMap,g=chosen&&of.get(chosen.cell),left=groups.filter(g=>!names.get(g.key)?.text.trim()).length,tight=labels.filter(l=>l.blocked).length;
+  $('n-status').textContent=!groups.length?'Place stations in the DRAW tab, then name them here.':
+    (left?`${left} of ${groups.length} stations need a name.`:'Every station has a name.')+(tight?` ${tight} ${tight>1?'are':'is'} short on room, marked in red.`:'');
+  $('n-hint').hidden=!!g||!groups.length;$('n-edit').hidden=!g;$('n-style').hidden=!groups.length;
+  if(g){
+    const n=nameOf(g),r=owner(chosen.cell),l=labels.find(l=>l.g===g);
+    $('n-label').textContent=g.hub?'Transfer name':(r.name.trim()||'Unnamed route')+' station';
+    if($('n-text').value!==n.text)$('n-text').value=n.text;
+    const one=!l||l.t.lines.length<2,slant=r.slant&&!g.hub;
+    $('n-auto').disabled=!l;$('n-auto').setAttribute('aria-pressed',!!l&&n.mode==='auto');
+    // the chosen spot is filled in; under Auto, the spot it picked is only ringed
+    for(const b of $('n-pad').querySelectorAll('[data-d]')){
+      const d=+b.dataset.d;b.disabled=!l||(slant&&!(d%2));
+      b.setAttribute('aria-pressed',!!l&&n.mode==='spot'&&l.d===d);b.classList.toggle('now',!!l&&n.mode==='auto'&&l.d===d);
+    }
+    $('n-one').hidden=!one;
+    for(const b of $('n-align').querySelectorAll('button')){b.disabled=one;b.setAttribute('aria-pressed',!one&&n.align===b.dataset.a)}
+    $('n-slantrow').hidden=!!g.hub;$('n-slant').checked=!!r.slant;$('n-slantname').textContent='Slant names on '+(r.name.trim()||'this route');
+  }
+  for(const k of['size','bigSize']){$('n-'+k).value=labelStyle[k];$('no-'+k).textContent=labelStyle[k]+'%'}$('n-weight').value=labelStyle.weight;
+  $('n-color').firstChild.style.background=labelStyle.color;
+  for(const k of['caps','halo','big'])$('n-'+k).checked=labelStyle[k];
+}
+const relabel=()=>{keep();showNames();redraw()};
+$('n-text').oninput=()=>{
+  const g=chosen&&stationMap.of.get(chosen.cell);if(!g)return;
+  const n=nameOf(g);n.text=$('n-text').value.slice(0,120);n.fresh=true;turns=null;relabel();
+};
+$('n-next').onclick=()=>{
+  const g=chosen&&stationMap.of.get(chosen.cell),r=owner(chosen?.cell),empty=g=>!names.get(g.key)?.text.trim();if(!g)return;
+  const line=inOrder(r),i=line.indexOf(chosen.cell);
+  const go=line.slice(i+1).find(c=>stationMap.of.get(c)!==g)||[...stationMap.of.keys()].find(c=>{const o=stationMap.of.get(c);return o!==g&&empty(o)});
+  choose(go||null,true);
+  if(!go)return;
+  const v=view.getBoundingClientRect(),a=area.getBoundingClientRect(),[x,y]=at(go),px=a.left+(x+.5)*cell-v.left,py=a.top+(y+.5)*cell-v.top;
+  if(px<40||py<40||px>v.width-40||py>v.height-90)scroller.scrollBy(px-v.width/2,py-v.height/2);
+};
+$('n-auto').onclick=()=>{const g=stationMap.of.get(chosen.cell);Object.assign(nameOf(g),{mode:'auto',spot:null});turns=null;relabel()};
+for(const b of $('n-pad').querySelectorAll('[data-d]'))b.onclick=()=>{
+  const g=stationMap.of.get(chosen.cell),n=nameOf(g),l=labels.find(l=>l.g===g),pick=arrange.rank(g.key,!!l?.spot?.wrap).find(o=>o.spot.d===+b.dataset.d);
+  if(pick)Object.assign(n,{mode:'spot',spot:pick.spot});
+  turns=null;relabel();
+};
+for(const b of $('n-align').querySelectorAll('button'))b.onclick=()=>{nameOf(stationMap.of.get(chosen.cell)).align=b.dataset.a;relabel()};
+$('n-slant').onchange=e=>{const r=owner(chosen.cell);r.slant=e.target.checked;for(const c of r.stops){const n=names.get(c);if(n&&n.mode!=='free')Object.assign(n,{mode:'auto',spot:null})}turns=null;relabel()};
+for(const k of['size','bigSize'])$('n-'+k).oninput=e=>{labelStyle[k]=+e.target.value;relabel()};
+$('n-weight').onchange=e=>{labelStyle.weight=+e.target.value;relabel()};
+for(const k of['caps','halo','big'])$('n-'+k).onchange=e=>{labelStyle[k]=e.target.checked;relabel()};
+$('n-color').onclick=()=>openPicker('Name color',labelStyle.color,c=>{labelStyle.color=c;relabel()});
+$('n-again').onclick=()=>{for(const n of names.values())if(n.mode==='auto')n.spot=null;turns=null;relabel()};
+twice($('n-clear'),'Clear all names?',()=>{names.clear();chosen=null;turns=null;relabel()});
+for(const w of[400,500,600,700])document.fonts?.load(w+' 100px Archivo').then(()=>{labelsDirty=true;redraw()},()=>{});
+
+/* ---------- text ---------- */
+// looks are the text styles; notes are the pieces placed on the map, each centered on x, y in cells
+const LOOKS=()=>[
+  {id:'area',name:'Area',size:240,weight:600,italic:false,color:'#b3b3b3',caps:true,spacing:20,halo:false,box:false,boxColor:WHITE,under:true},
+  {id:'water',name:'Water',size:150,weight:500,italic:true,color:'#3c7ea3',caps:false,spacing:4,halo:false,box:false,boxColor:WHITE,under:true},
+  {id:'note',name:'Note',size:80,weight:400,italic:false,color:BLACK,caps:false,spacing:0,halo:true,box:false,boxColor:WHITE,under:false}];
+looks=LOOKS();
+let picked=null,lookId='area',armed=false; // picked: the piece being edited; armed: the next tap places a new one
+const lookOf=n=>looks.find(l=>l.id===n.look)||looks[0],look=()=>looks.find(l=>l.id===lookId)||looks[0],note1=()=>notes.find(n=>n.id===picked);
+function setNote(n){
+  const l=lookOf(n),lines=((l.caps?n.text.toLocaleUpperCase():n.text)||' ').split('\n'),font=`${l.italic?'italic ':''}${l.weight} 100px ${NAMEFONT}`,z=l.size*n.scale/1e6,gap=l.spacing;
+  pencil.font=font;
+  const wide=s=>pencil.measureText(s).width+gap*Math.max(0,[...s].length-1),widths=lines.map(wide),cap=pencil.measureText('H').actualBoundingBoxAscent;
+  const w=Math.max(40,...widths),h=cap+(lines.length-1)*115,pad=l.box?38:0;
+  return{l,lines,widths,font,z,gap,cap,w,h,pad,box:{cx:n.x,cy:n.y,w:(w+2*pad)*z,h:(h+2*pad)*z,rot:n.rot*Math.PI/180}};
+}
+function drawNotes(c,under){
+  for(const n of notes){
+    const t=setNote(n),l=t.l;if(l.under!==under||!n.text.trim())continue;
+    c.save();c.translate(n.x,n.y);c.rotate(t.box.rot);c.scale(t.z,t.z);
+    if(l.box){const W2=t.w/2+t.pad,H2=t.h/2+t.pad;c.fillStyle=l.boxColor;c.fillRect(-W2,-H2,2*W2,2*H2);c.strokeStyle=l.color;c.lineWidth=7;c.setLineDash([]);c.strokeRect(-W2,-H2,2*W2,2*H2)}
+    c.font=t.font;c.textAlign='left';c.textBaseline='alphabetic';c.lineJoin='round';
+    const each=f=>t.lines.forEach((s,i)=>{
+      let x=n.align==='left'?-t.w/2:n.align==='right'?t.w/2-t.widths[i]:-t.widths[i]/2;const y=-t.h/2+t.cap+i*115;
+      if(!t.gap)f(s,x,y);else for(const ch of s){f(ch,x,y);x+=c.measureText(ch).width+t.gap}
+    });
+    if(l.halo&&!l.box){c.strokeStyle=colors.base;c.lineWidth=20;each((s,x,y)=>c.strokeText(s,x,y))}
+    c.fillStyle=l.color;each((s,x,y)=>c.fillText(s,x,y));
+    c.restore();
+  }
+}
+function drawNoteGuide(c){
+  const n=note1();if(!n)return;
+  const b=setNote(n).box,p=.15+2/cell;c.save();c.translate(b.cx,b.cy);c.rotate(b.rot);c.strokeStyle='#0a63c9';c.lineWidth=2/cell;c.setLineDash(n.text.trim()?[]:[4/cell,4/cell]);c.strokeRect(-b.w/2-p,-b.h/2-p,b.w+2*p,b.h+2*p);c.restore();
+}
+const noteBlocks=()=>notes.filter(n=>n.text.trim()&&(!lookOf(n).under||lookOf(n).box)).map(n=>setNote(n).box);
+function hold(id){
+  if(picked!==id)notes=notes.filter(n=>n.text.trim()||n.id===id); // an empty piece goes away once you leave it
+  picked=id;const n=note1();if(n)lookId=n.look;
+}
+function textDown(e){
+  const[x,y]=exact(e),p={cx:x,cy:y,w:0,h:0,rot:0},slop=Math.min(.6,6/cell);
+  const order=[...notes.filter(n=>lookOf(n).under),...notes.filter(n=>!lookOf(n).under)].reverse(),own=note1();
+  const hit=!armed&&(own&&apartBy(p,setNote(own).box)<slop?own:order.find(n=>apartBy(p,setNote(n).box)<slop));
+  grab={text:true,note:hit||null,x,y,moved:false,x0:hit?.x,y0:hit?.y};
+}
+function textMove(e){
+  const[x,y]=exact(e),n=grab.note;if(!n)return;
+  if(!grab.moved&&Math.hypot(x-grab.x,y-grab.y)*cell<6)return;
+  if(!grab.moved){grab.moved=true;hold(n.id);showText()}
+  const ease=v=>{const s=Math.round(v*2)/2;return Math.abs(v-s)<.15?s:v}; // light pull toward cell centers and edges
+  n.x=Math.max(0,Math.min(W,ease(grab.x0+x-grab.x)));n.y=Math.max(0,Math.min(H,ease(grab.y0+y-grab.y)));redraw();
+}
+function textUp(){
+  const{note:n,moved,x,y}=grab;grab=null;
+  if(moved){keep();return}
+  if(armed){
+    armed=false;hold(null);
+    const m={id:'n'+Date.now().toString(36)+notes.length,look:look().id,text:'',x:Math.round(x*2)/2,y:Math.round(y*2)/2,align:'center',rot:0,scale:100};
+    notes.push(m);picked=m.id;showText();redraw();$('x-text').focus({preventScroll:true});return;
+  }
+  hold(n?.id||null);showText();redraw();keep();
+}
+function showText(){
+  if(tab!=='text')return;
+  const n=note1(),l=look();
+  $('x-hint').textContent=armed?`Tap the map to place ${l.name.trim()||'this'} text.`:n?'':notes.length?'Pick a style to add text, or tap text on the map to change it.':'Pick a style, then tap the map to place text.';
+  $('x-hint').hidden=!!n&&!armed;$('x-edit').hidden=!n;$('x-all').hidden=!notes.length;
+  $('x-looks').innerHTML='';
+  for(const k of looks){
+    const b=document.createElement('button');b.innerHTML='<b>Aa</b><span></span>';b.lastChild.textContent=k.name.trim()||'Unnamed style';
+    Object.assign(b.firstChild.style,{color:k.color,background:k.box?k.boxColor:colors.base,fontWeight:k.weight,fontStyle:k.italic?'italic':'normal'});
+    b.setAttribute('aria-pressed',k===l&&(armed||!!n));
+    b.onclick=()=>{ // with a piece picked this restyles nothing: it gets ready to place another
+      const again=armed&&lookId===k.id;hold(null);lookId=k.id;armed=!again;showText();redraw();keep();
+    };
+    $('x-looks').append(b);
+  }
+  if(n){
+    if($('x-text').value!==n.text)$('x-text').value=n.text;
+    $('x-look').innerHTML='';for(const k of looks){const o=document.createElement('option');o.value=k.id;o.textContent=k.name.trim()||'Unnamed style';$('x-look').append(o)}
+    $('x-look').value=lookOf(n).id;
+    for(const b of $('x-align').children)b.setAttribute('aria-pressed',n.align===b.dataset.a);
+    $('x-rot').value=n.rot;$('xo-rot').textContent=n.rot+'\u00b0';$('x-scale').value=n.scale;$('xo-scale').textContent=n.scale+'%';
+  }
+  $('x-of').textContent=(l.name.trim()||'Unnamed style')+' settings';
+  if(document.activeElement!==$('x-name'))$('x-name').value=l.name;
+  for(const k of['size','spacing']){$('x-'+k).value=l[k];$('xo-'+k).textContent=l[k]+'%'}
+  $('x-weight').value=l.weight;$('x-under').value=l.under?'under':'over';
+  for(const k of['italic','caps','halo','box'])$('x-'+k).checked=l[k];
+  for(const k of['color','boxColor'])$('x-'+k).firstChild.style.background=l[k];
+  $('x-boxColor').hidden=!l.box;$('x-halorow').hidden=l.box;$('x-del').disabled=looks.length<2;
+}
+const retext=()=>{showText();redraw();keep()};
+$('x-text').oninput=()=>{const n=note1();if(n){n.text=$('x-text').value.slice(0,400);redraw();keep()}};
+$('x-look').onchange=e=>{note1().look=lookId=e.target.value;retext()};
+for(const b of $('x-align').children)b.onclick=()=>{note1().align=b.dataset.a;retext()};
+$('x-rot').oninput=e=>{note1().rot=+e.target.value;retext()};
+$('x-scale').oninput=e=>{note1().scale=+e.target.value;retext()};
+for(const[id,by]of[['x-left',-45],['x-right',45]])$(id).onclick=()=>{
+  const n=note1();let r=(by>0?Math.floor(n.rot/45+1e-6)+1:Math.ceil(n.rot/45-1e-6)-1)*45;if(r>90)r-=180;if(r<-90)r+=180;n.rot=r;retext();
+};
+$('x-copy').onclick=()=>{const n=note1(),m={...n,id:'n'+Date.now().toString(36)+notes.length,x:Math.min(W,n.x+1),y:Math.min(H,n.y+1)};notes.push(m);picked=m.id;retext()};
+$('x-gone').onclick=()=>{notes=notes.filter(n=>n.id!==picked);picked=null;retext()};
+$('x-name').oninput=e=>{look().name=e.target.value;retext()};
+for(const k of['size','spacing'])$('x-'+k).oninput=e=>{look()[k]=+e.target.value;retext()};
+$('x-weight').onchange=e=>{look().weight=+e.target.value;retext()};
+$('x-under').onchange=e=>{look().under=e.target.value==='under';retext()};
+for(const k of['italic','caps','halo','box'])$('x-'+k).onchange=e=>{look()[k]=e.target.checked;retext()};
+for(const[k,n]of[['color','Text color'],['boxColor','Box color']])$('x-'+k).onclick=()=>{const l=look();openPicker(n,l[k],c=>{l[k]=c;retext()})};
+$('x-add').onclick=()=>{
+  let n=looks.length+1;while(looks.some(l=>l.name==='Style '+n))n++;
+  const l={...look(),id:'s'+Date.now().toString(36)+n,name:'Style '+n};looks.push(l);hold(null);lookId=l.id;armed=true;$('x-set').open=true;retext();
+};
+twice($('x-del'),'Delete it and its text?',()=>{const l=look();notes=notes.filter(n=>n.look!==l.id);looks=looks.filter(k=>k!==l);picked=null;armed=false;lookId=looks[0].id;retext()});
+twice($('x-clear'),'Clear all text?',()=>{notes=[];picked=null;armed=false;retext()});
+function shiftNotes(dx,dy){notes=notes.map(n=>({...n,x:n.x+dx,y:n.y+dy}));cropNotes();retext()}
+function cropNotes(){notes=notes.filter(n=>n.x>=0&&n.y>=0&&n.x<=W&&n.y<=H);if(!note1())picked=null}
+for(const w of['italic 400','italic 500','italic 600','italic 700','800','italic 800'])document.fonts?.load(w+' 100px Archivo').then(redraw,()=>{});
+
+/* ---------- tabs ---------- */
+const TABS={map:'menu',routes:'routes',hubs:'hubs',draw:'drawing',names:'names',text:'text'};
+function go(t){
+  tab=t;arm();
+  for(const k in TABS){const b=$('tab-'+k),on=k===t;b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1;$(TABS[k]).hidden=!on}
+  $('work').classList.toggle('wide',t==='routes'||t==='hubs');$('work').classList.toggle('long',t!=='map');
+  if(t==='draw')listPens();
+  if(t==='names')showNames();
+  hold(null);armed=false;if(t==='text')showText();
+  $('tab-'+t).scrollIntoView({block:'nearest',inline:'nearest'});
+  show();showHub();keep();
+}
+for(const k in TABS){
+  $('tab-'+k).onclick=()=>go(k);
+  $('tab-'+k).onkeydown=e=>{
+    const n={ArrowLeft:-1,ArrowRight:1}[e.key];if(!n)return;
+    const names=Object.keys(TABS),t=names[(names.indexOf(k)+n+names.length)%names.length];go(t);$('tab-'+t).focus();
+  };
+}
+
+/* ---------- start ---------- */
+const HEX=/^#[\da-f]{6}$/i;
+// a map from this browser or from a file: anything missing or out of range falls back to the default
+function cleanRoute(r,i){
+  const f=fresh(i+1),num=(v,lo,hi,d)=>typeof v==='number'&&v>=lo&&v<=hi?v:d,one=(v,list,d)=>list.includes(v)?v:d;
+  const set=(v,re)=>new Set((Array.isArray(v)?v:[]).filter(k=>typeof k==='string'&&re.test(k)));
+  return{id:typeof r.id==='string'?r.id:f.id,name:typeof r.name==='string'?r.name.slice(0,60):f.name,
+    color:HEX.test(r.color)?r.color:f.color,outlineColor:HEX.test(r.outlineColor)?r.outlineColor:f.outlineColor,
+    style:one(r.style,STYLES.map(x=>x[0]),f.style),shape:one(r.shape,SHAPES.map(x=>x[0]),f.shape),ink:one(r.ink,[BLACK,WHITE],f.ink),
+    width:num(r.width,12.5,100,f.width),outlineWidth:num(r.outlineWidth,4,30,f.outlineWidth),outline:!!r.outline,match:!!r.match,slant:!!r.slant,
+    z:num(r.z,0,1e9,i),text:typeof r.text==='string'?[...r.text].slice(0,3).join(''):'',
+    track:set(r.track,/^\d+,\d+,[0-3]$/),dots:set(r.dots,/^\d+,\d+$/),stops:set(r.stops,/^\d+,\d+$/)};
+}
+function usable(s){return!!s&&[s.W,s.H].every(v=>Number.isInteger(v)&&v>=10&&v<=300)&&typeof s.cells==='string'&&s.cells.length===s.W*s.H}
+function take(s){
+  mapId=typeof s.mapId==='string'?s.mapId:null;mapName=typeof s.mapName==='string'?s.mapName.slice(0,80):'';
+  W=s.W;H=s.H;cells=Uint8Array.from(s.cells,c=>c==='1'?1:c==='2'?2:0);
+  for(const k in colors)colors[k]=HEX.test(s.colors?.[k])?s.colors[k]:DEFAULTS[k];
+  routes=(Array.isArray(s.routes)?s.routes:[]).filter(r=>r&&typeof r==='object').map(cleanRoute);
+  const ids=new Set();for(const r of routes){while(ids.has(r.id))r.id+='x';ids.add(r.id);trim(r)}
+  hubs=(Array.isArray(s.hubs)?s.hubs:[]).filter(h=>h&&typeof h==='object').map((h,i)=>{
+    const f=freshHub(i+1),r=cleanRoute(h,i),num=(v,lo,hi,d)=>typeof v==='number'&&v>=lo&&v<=hi?v:d,hue=k=>HEX.test(h[k])?h[k]:f[k];
+    return{...f,id:r.id,name:typeof h.name==='string'?r.name:f.name,color:hue('color'),outlineColor:hue('outlineColor'),line:hue('line'),
+      kind:KINDS.some(x=>x[0]===h.kind)?h.kind:f.kind,linkSize:num(h.linkSize,112.5,150,f.linkSize),shape:h.shape==='square'?'square':'round',size:num(h.size,50,125,f.size),width:num(h.width,12.5,100,f.width),outlineWidth:num(h.outlineWidth,4,30,f.outlineWidth),
+      outline:h.outline!==false,match:h.match!==false,track:r.track,dots:r.dots,z:r.z};
+  });
+  for(const h of hubs){while(ids.has(h.id))h.id+='x';ids.add(h.id);trim(h)}
+  openHub=s.openHub??null;
+  // older maps could stack stations in one cell: keep the one that was showing
+  const held=new Set();for(const r of stacked().reverse())for(const c of r.stops)if(held.has(c))r.stops.delete(c);else held.add(c);
+  labelStyle=LABELS();
+  if(s.labelStyle&&typeof s.labelStyle==='object'){
+    const l=s.labelStyle;
+    if(l.size>=50&&l.size<=250)labelStyle.size=+l.size;
+    labelStyle.bigSize=l.bigSize>=50&&l.bigSize<=300?+l.bigSize:labelStyle.size; // maps from before the split keep one size
+    if([400,500,600,700].includes(l.weight))labelStyle.weight=l.weight;
+    if(HEX.test(l.color))labelStyle.color=l.color;
+    for(const k of['caps','halo','big'])if(typeof l[k]==='boolean')labelStyle[k]=l[k];
+  }
+  picked=null;armed=false;notes=[];looks=LOOKS();
+  if(Array.isArray(s.looks)){
+    const base=LOOKS()[2],num=(v,lo,hi,d)=>typeof v==='number'&&v>=lo&&v<=hi?v:d,seen=new Set();
+    const list=s.looks.filter(l=>l&&typeof l==='object'&&typeof l.id==='string'&&!seen.has(l.id)&&seen.add(l.id)).map(l=>({id:l.id,name:typeof l.name==='string'?l.name.slice(0,40):base.name,
+      size:num(l.size,50,800,base.size),spacing:num(l.spacing,0,80,0),weight:[400,500,600,700,800].includes(l.weight)?l.weight:400,color:HEX.test(l.color)?l.color:BLACK,boxColor:HEX.test(l.boxColor)?l.boxColor:WHITE,
+      italic:!!l.italic,caps:!!l.caps,halo:!!l.halo,box:!!l.box,under:!!l.under}));
+    if(list.length)looks=list;
+    for(const[i,n]of(Array.isArray(s.notes)?s.notes:[]).entries())if(n&&typeof n.text==='string'&&n.text.trim()&&looks.some(l=>l.id===n.look)&&num(n.x,0,W,-1)>=0&&num(n.y,0,H,-1)>=0)
+      notes.push({id:'n'+i,look:n.look,text:n.text.slice(0,400),x:n.x,y:n.y,align:['left','right'].includes(n.align)?n.align:'center',rot:num(n.rot,-90,90,0),scale:num(n.scale,25,300,100)});
+  }
+  if(!looks.some(l=>l.id===lookId))lookId=looks[0].id;
+  names=new Map();chosen=null;turns=null;labelsDirty=true;
+  for(const e of Array.isArray(s.names)?s.names:[]){
+    const[k,n]=Array.isArray(e)?e:[];
+    if(!/^\d+,\d+$/.test(k)||!n||typeof n.text!=='string'||!owner(k))continue;
+    const p=n.spot,num=v=>Number.isFinite(v)&&Math.abs(v)<=300,spot=p&&Number.isInteger(p.d)&&p.d>=0&&p.d<8&&num(p.k)?{s:num(p.s)&&Math.abs(p.s)<=1?p.s:0,d:p.d,k:p.k,wrap:!!p.wrap,slant:!!p.slant,blocked:!!p.blocked}:null;
+    const mode=n.mode==='spot'&&spot?'spot':n.mode==='free'&&num(n.dx)&&num(n.dy)?'free':'auto';
+    names.set(k,{text:n.text.slice(0,120),mode,spot,dx:num(n.dx)?n.dx:0,dy:num(n.dy)?n.dy:0,align:['left','center','right'].includes(n.align)?n.align:'auto'});
+  }
+  open=s.open??null;penId=s.penId??open;tip={};
+}
+function present(){
+  $('height').value=H;$('width').value=W;shapes=null;hover=null;swatches();listRoutes();listHubs();
+}
+function start(data){
+  labelStyle=LABELS();
+  let s=data?.cells?data:null;
+  if(!s)try{s=JSON.parse(localStorage.getItem(KEY))}catch{}
+  // an untouched map from when the default was 120 x 120 moves to the new default
+  if(s&&!('guide' in s)&&s.W===120&&s.H===120&&!/[12]/.test(s.cells)){s.W=s.H=60;s.cells='0'.repeat(3600)}
+  if(usable(s))take(s);
+  $('guide').checked=!!s?.guide;setBrush(s?.brush,s?.big);
+  mapId??=newId();mapName||='My map';
+  present();go(s?.tab in TABS?s.tab:'map');layout();loaded=true;store();appStart();
+}
+
+/* ---------- files ---------- */
+let saver=null,earlier=null;
+const getSaver=window.claude?.use?window.claude.use('downloads').then(d=>saver=d,()=>null):Promise.resolve(null);
+function note(text,undo=null){earlier=undo;$('note').hidden=!text;$('note').firstChild.textContent=text;$('undo').hidden=!undo}
+$('save').onclick=async()=>{
+  const d=new Date(),two=n=>String(n).padStart(2,'0');
+  const filename=`${fileName()} ${d.getFullYear()}-${two(d.getMonth()+1)}-${two(d.getDate())} ${two(d.getHours())}${two(d.getMinutes())}.json`;
+  const data=JSON.stringify({app:KEY,version:1,...state()});
+  try{
+    const to=saver||await getSaver;
+    if(!to){note('Files can\u2019t be saved from this view. Open the map in Claude and try again.');return}
+    await to.save({filename,data});note('Saved as '+filename+'.');
+  }catch(e){
+    note(e?.code==='declined'?'Not saved.':e?.code==='rate_limited'?'A save is already waiting. Try again in a moment.':
+      e?.code==='host_unavailable'?'This app can\u2019t save files. Open the map in a browser to save it.':'The file couldn\u2019t be saved. Try again.');
+  }
+};
+/* ---------- pictures ---------- */
+// Phones limit how big one canvas can be, so the picture is painted in tiles and packed row by row.
+// PNG and PDF take the very same packed rows, so both come out of one pass.
+const CRC=Uint32Array.from({length:256},(_,n)=>{for(let k=0;k<8;k++)n=n&1?0xedb88320^n>>>1:n>>>1;return n});
+const bytes=t=>new TextEncoder().encode(t);
+function chunk(type,data){
+  const head=new Uint8Array(8),tail=new Uint8Array(4),name=bytes(type);let c=-1;
+  new DataView(head.buffer).setUint32(0,data.length);head.set(name,4);
+  for(const part of[name,data])for(let i=0;i<part.length;i++)c=CRC[(c^part[i])&255]^c>>>8;
+  new DataView(tail.buffer).setUint32(0,~c>>>0);
+  return[head,data,tail];
+}
+const sizeFor=px=>{const size=px/Math.max(W,H);return[Math.round(W*size),Math.round(H*size)]};
+async function packed(w,h,progress){
+  const TILE=4096,band=Math.max(64,Math.min(1024,Math.floor(12e6/w))),tile=document.createElement('canvas'),t=tile.getContext('2d',{willReadFrequently:true});
+  const zip=new CompressionStream('deflate'),out=zip.writable.getWriter(),parts=[];
+  const reading=(async()=>{const r=zip.readable.getReader();for(;;){const{done,value}=await r.read();if(done)return;parts.push(value)}})();
+  reading.catch(()=>{});
+  const row=w*3;let above=new Uint8Array(row);
+  try{
+    for(let y=0;y<h;y+=band){
+      const bh=Math.min(band,h-y),rows=new Uint8Array((row+1)*bh);
+      for(let x=0;x<w;x+=TILE){
+        const bw=Math.min(TILE,w-x);
+        tile.width=bw;tile.height=bh;
+        t.setTransform(w/W,0,0,h/H,-x,-y);paintMap(t,w/W,false);
+        const px=t.getImageData(0,0,bw,bh).data;
+        for(let j=0;j<bh;j++){let a=j*bw*4,b=j*(row+1)+1+x*3;for(let i=0;i<bw;i++,a+=4){rows[b++]=px[a];rows[b++]=px[a+1];rows[b++]=px[a+2]}}
+        await progress((y+bh*Math.min(1,(x+bw)/w))/h);
+      }
+      // each row is stored as its difference from the one above, which is mostly zeros on a map
+      const last=rows.slice((row+1)*(bh-1)+1);
+      for(let j=bh-1;j>=0;j--){
+        const o=j*(row+1);rows[o]=2;
+        if(j){const p=o-row-1;for(let i=1;i<=row;i++)rows[o+i]-=rows[p+i]}else for(let i=1;i<=row;i++)rows[o+i]-=above[i-1];
+      }
+      above=last;await out.write(rows);
+    }
+    await out.close();await reading;return parts;
+  }catch(e){out.abort().catch(()=>{});throw e}
+  finally{tile.width=tile.height=layer.width=layer.height=scratch.width=scratch.height=1;redraw()}
+}
+function pngOf(w,h,parts){
+  const head=new Uint8Array(13),v=new DataView(head.buffer);v.setUint32(0,w);v.setUint32(4,h);head.set([8,2,0,0,0],8);
+  return new Blob([new Uint8Array([137,80,78,71,13,10,26,10]),...chunk('IHDR',head),...parts.flatMap(p=>chunk('IDAT',p)),...chunk('IEND',new Uint8Array(0))],{type:'image/png'});
+}
+function pdfOf(w,h,parts){
+  const k=1728/Math.max(w,h),pw=(w*k).toFixed(2),ph=(h*k).toFixed(2),len=parts.reduce((n,p)=>n+p.length,0),page=`q ${pw} 0 0 ${ph} 0 0 cm /M Do Q`;
+  const all=[],at=[];let pos=0;const put=x=>{if(typeof x==='string')x=bytes(x);all.push(x);pos+=x.length};
+  const obj=(n,...body)=>{at[n]=pos;put(n+' 0 obj\n');body.forEach(put);put('\nendobj\n')};
+  put('%PDF-1.5\n');
+  obj(1,'<</Type/Catalog/Pages 2 0 R>>');obj(2,'<</Type/Pages/Kids[3 0 R]/Count 1>>');
+  obj(3,`<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${pw} ${ph}]/Resources<</XObject<</M 5 0 R>>>>/Contents 4 0 R>>`);
+  obj(4,`<</Length ${page.length}>>stream\n${page}\nendstream`);
+  obj(5,`<</Type/XObject/Subtype/Image/Width ${w}/Height ${h}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/FlateDecode/DecodeParms<</Predictor 15/Colors 3/BitsPerComponent 8/Columns ${w}>>/Length ${len}>>stream\n`,...parts,'\nendstream');
+  const x=pos;put('xref\n0 6\n0000000000 65535 f \n'+at.slice(1).map(n=>String(n).padStart(10,'0')+' 00000 n \n').join('')+`trailer<</Size 6/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`);
+  return new Blob(all,{type:'application/pdf'});
+}
+const phone=/iPhone|iPad|iPod/.test(navigator.userAgent)||/Mac/.test(navigator.platform)&&navigator.maxTouchPoints>1;
+let picturePx=8000,job=null,waiting=null; // job: the picture being made; waiting: one that needs another tap to be handed over
+const tell=t=>$('e-say').textContent=t,stamp=()=>{const d=new Date(),two=n=>String(n).padStart(2,'0');return`${d.getFullYear()}-${two(d.getMonth()+1)}-${two(d.getDate())} ${two(d.getHours())}${two(d.getMinutes())}`};
+function showExport(){
+  const[w,h]=sizeFor(picturePx);$('e-px').textContent=`${w} \u00d7 ${h} pixels`;
+  for(const b of $('e-size').children){b.setAttribute('aria-pressed',+b.dataset.px===picturePx);b.disabled=!!job}
+  for(const b of $('e-go').children)b.disabled=!!job;
+  $('e-photo').hidden=!phone;$('e-photo').textContent=waiting?.photo?'Tap to save to Photos':'Save to Photos';$('e-close').textContent=job?'Cancel':'Close';
+}
+async function handOver({blob,name,photo}){
+  const to=saver||await getSaver;
+  if(to){await to.save({filename:name,data:blob});return}
+  const f=new File([blob],name,{type:blob.type});
+  if(phone&&navigator.canShare?.({files:[f]})){await navigator.share({files:[f]});return}
+  if(window.claude)throw{code:'host_unavailable'};
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);
+}
+async function exportAs(kind,photo){
+  if(job)return;
+  let made=waiting?.kind===kind&&waiting.photo===photo?waiting:null;waiting=null;
+  const mine=job={};showExport();
+  try{
+    if(!made){
+      const[w,h]=sizeFor(picturePx);tell('Drawing your map\u2026');
+      await document.fonts?.ready;
+      const parts=await packed(w,h,async p=>{tell(`Drawing your map\u2026 ${Math.round(p*100)}%`);await new Promise(r=>setTimeout(r));if(job!==mine)throw{code:'cancelled'}});
+      made={kind,photo,name:`${fileName()} ${stamp()}.${kind}`,blob:(kind==='pdf'?pdfOf:pngOf)(w,h,parts)};
+    }
+    tell(photo?'Choose Save Image to put it in Photos.':'');
+    await handOver(made);
+    if(job===mine)tell(photo?'Done. If you chose Save Image, it\u2019s in Photos.':'Done.');
+  }catch(e){
+    if(e?.name==='NotAllowedError'&&made){waiting=made;tell('Your picture is ready. Tap the button again to save it.')}
+    else if(job===mine)tell(e?.code==='declined'||e?.name==='AbortError'?'Not saved.':e?.code==='rate_limited'?'A save is already waiting. Try again in a moment.':
+      e?.code==='host_unavailable'?'Pictures can\u2019t be saved from this view. Open the map in a browser and try again.':'The picture couldn\u2019t be made. Try a smaller size.');
+  }finally{if(job===mine)job=null;showExport()}
+}
+$('export').onclick=()=>{waiting=null;tell('');showExport();$('exporter').showModal()};
+$('e-close').onclick=()=>{if(job){job=null;tell('Canceled.');showExport()}else $('exporter').close()};
+$('exporter').addEventListener('close',()=>{job=waiting=null});
+for(const b of $('e-size').children)b.onclick=()=>{picturePx=+b.dataset.px;waiting=null;tell('');showExport()};
+$('e-photo').onclick=()=>exportAs('png',true);$('e-png').onclick=()=>exportAs('png',false);$('e-pdf').onclick=()=>exportAs('pdf',false);
+
+$('load').onclick=()=>$('file').click();
+$('file').onchange=async()=>{
+  const f=$('file').files[0];$('file').value='';if(!f)return;
+  let s=null;try{s=JSON.parse(await f.text())}catch{}
+  if(!usable(s)){note('That file isn\u2019t a saved subway map. Nothing was changed.');return}
+  const before=JSON.parse(JSON.stringify(state()));
+  await leave();
+  switchTo({...s,mapId:newId(),mapName:f.name.replace(/\.json$/i,'').replace(/ \d{4}-\d\d-\d\d \d{4}$/,'').slice(0,80)||'My map'});note('Opened '+f.name+(shelf?' as a new map.':'.'),before);
+};
+
+/* ---------- my maps: every map is kept in the browser's own database, one of them open at a time ---------- */
+let shelf=null; // null where the browser won't keep a database: then there is only the open map, as before
+const newId=()=>'m'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const fileName=()=>mapName.replace(/[^\p{L}\p{N} ._-]/gu,'').trim()||'AbbaMetro map';
+const getShelf=new Promise(r=>{try{const q=indexedDB.open('abbametro',1);q.onupgradeneeded=()=>q.result.createObjectStore('maps',{keyPath:'id'});q.onsuccess=()=>r(shelf=q.result);q.onerror=q.onblocked=()=>r(null)}catch{r(null)}});
+const ask=(mode,f)=>new Promise((yes,no)=>{const t=shelf.transaction('maps',mode),q=f(t.objectStore('maps'));t.oncomplete=()=>yes(q?.result);t.onerror=t.onabort=()=>no(t.error)});
+let saved0='',full=false,gone=new Set();
+function shelve(s,thumb){
+  if(!shelf||!s.mapId||gone.has(s.mapId))return Promise.resolve();
+  const{tab:_,openHub:_a,open:_b,penId:_c,...real}=s,text=JSON.stringify(real);
+  if(text===saved0&&!thumb)return Promise.resolve();
+  const changed=text!==saved0;saved0=text;
+  return ask('readwrite',o=>{const q=o.get(s.mapId);q.onsuccess=()=>{const was=q.result;o.put({id:s.mapId,name:s.mapName,at:changed||!was?Date.now():was.at,data:text,thumb:thumb||was?.thumb||''})};return q})
+    .then(()=>{full=false},()=>{saved0='';if(!full){full=true;toast('This map couldn\u2019t be kept in My maps. Save it to a file to be safe.','OK',()=>{})}});
+}
+function thumbnail(){
+  const c=document.createElement('canvas'),k=168/Math.max(W,H);c.width=Math.max(1,Math.round(W*k));c.height=Math.max(1,Math.round(H*k));
+  const t=c.getContext('2d');t.setTransform(k,0,0,k,0,0);paintMap(t,k,false);return c.toDataURL('image/png');
+}
+async function leave(){clearTimeout(timer);store();await getShelf;await shelve(state(),thumbnail())}
+function switchTo(s){picked=null;take(s);mapId??=newId();mapName||='My map';saved0='';present();$('guide').checked=!!s.guide;setBrush(s.brush,s.big);pick(null);go(tab);zoom=1;layout();keep();store()}
+const BLANK=()=>({W:60,H:60,cells:'0'.repeat(3600),colors:{}});
+const EXAMPLES=[['New York City Subway and PATH','nyc'],['New York City in red','nyc-red'],['London Tube and Rail','london'],['London in red','london-red']];
+const say=t=>$('m-say').textContent=t;
+let menuOf=null;
+async function listMaps(){
+  await getShelf;const all=shelf?(await ask('readonly',o=>o.getAll())).sort((a,b)=>b.at-a.at):[],box=$('m-list');box.textContent='';
+  const make=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text)x.textContent=text;return x};
+  const row=(name,sub,thumb,open)=>{
+    const d=make('div','map'),top=make('div'),b=make('button','go'),pic=thumb?make('img'):make('i'),words=make('span');
+    if(thumb){pic.src=thumb;pic.alt=''}words.append(make('b','',name),make('small','',sub));b.append(pic,words);b.onclick=open;top.append(b);d.append(top);box.append(d);return{d,top};
+  };
+  if(!all.length)row(mapName,'Open now',thumbnail(),()=>$('maps').close()).d.classList.add('now');
+  for(const m of all){
+    const now=m.id===mapId,when=new Date(m.at).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'});
+    const{d,top}=row(m.name,now?'Open now':'Changed '+when,m.thumb,()=>now?$('maps').close():openMap(m.id));d.classList.toggle('now',now);
+    const dots=make('button','dots','\u22ef');dots.setAttribute('aria-label','More for '+m.name);dots.setAttribute('aria-expanded',menuOf===m.id);
+    dots.onclick=()=>{menuOf=menuOf===m.id?null:m.id;listMaps()};top.append(dots);
+    if(menuOf!==m.id)continue;
+    const acts=make('div','acts2'),name=make('input'),done=make('button','','Rename'),copy=make('button','','Copy'),del=make('button','','Delete');
+    name.value=m.name;name.maxLength=80;name.setAttribute('aria-label','Name');
+    const rename=async()=>{const n=name.value.trim();if(!n)return;if(now){mapName=n;store()}else await ask('readwrite',o=>o.put({...m,name:n,data:JSON.stringify({...JSON.parse(m.data),mapName:n})}));menuOf=null;setTimeout(listMaps,60)};
+    done.onclick=rename;name.onkeydown=e=>{if(e.key==='Enter')rename()};
+    copy.onclick=async()=>{const id=newId(),n=(m.name+' copy').slice(0,80);await ask('readwrite',o=>o.put({...m,id,name:n,at:Date.now(),data:JSON.stringify({...JSON.parse(m.data),mapId:id,mapName:n})}));menuOf=null;listMaps()};
+    twice(del,'Delete?',async()=>{
+      gone.add(m.id);await ask('readwrite',o=>o.delete(m.id));menuOf=null;
+      if(now){const next=all.find(x=>x.id!==m.id);switchTo(next?JSON.parse(next.data):{...BLANK(),mapName:'My map'});await shelve(state(),thumbnail())}
+      listMaps();
+    });
+    acts.append(name,done,copy,del);d.append(acts);
+  }
+  box.append(make('h3','','Examples'));
+  for(const[n,f]of EXAMPLES)row(n,'Opens as your own copy',`examples/${f}.png`,()=>openExample(n,f));
+}
+async function openMap(id){
+  say('');await leave();
+  const m=await ask('readonly',o=>o.get(id));let s=null;try{s=JSON.parse(m.data)}catch{}
+  if(!usable(s)){say('That map couldn\u2019t be opened.');return}
+  switchTo({...s,mapId:id});note('');$('maps').close();
+}
+async function openExample(n,f){
+  say('Opening\u2026');
+  try{const s=await(await fetch(`examples/${f}.json`)).json();if(!usable(s))throw 0;const before=JSON.parse(JSON.stringify(state()));await leave();switchTo({...s,tab:'map',mapId:newId(),mapName:n});note(shelf?'':'Opened '+n+'.',shelf?null:before);say('');$('maps').close()}
+  catch{say('That example couldn\u2019t be loaded. Check your connection and try again.')}
+}
+$('mine').onclick=async()=>{menuOf=null;say('');$('maps').showModal();await getShelf;await shelve(state(),thumbnail());listMaps()};
+$('m-close').onclick=()=>$('maps').close();
+$('m-new').onclick=async()=>{const before=JSON.parse(JSON.stringify(state()));await leave();switchTo({...BLANK(),mapName:'New map'});note(shelf?'':'New map started.',shelf?null:before);$('maps').close()};
+
+/* ---------- installed app: updates and the Home Screen hint ---------- */
+function toast(text,label,act,no=()=>{}){
+  $('toast').firstChild.textContent=text;$('t-act').textContent=label;$('toast').hidden=false;$('t-no').hidden=label==='OK';
+  $('t-act').onclick=()=>{$('toast').hidden=true;act()};$('t-no').onclick=()=>{$('toast').hidden=true;no()};
+}
+function appStart(){
+  getShelf.then(()=>shelve(state()));
+  if(!document.querySelector('link[rel=manifest]')||!('serviceWorker'in navigator))return; // only the installable copy has these
+  navigator.storage?.persist?.().catch(()=>{});
+  const offer=w=>toast('A new version of AbbaMetro is ready.','Update',()=>{clearTimeout(timer);store();w.postMessage('go')});
+  const had=!!navigator.serviceWorker.controller;let turning=false;
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had&&!turning){turning=true;store();location.reload()}});
+  navigator.serviceWorker.register('sw.js').then(r=>{
+    if(r.waiting&&had)offer(r.waiting);
+    r.addEventListener('updatefound',()=>{const w=r.installing;w.addEventListener('statechange',()=>{if(w.state==='installed'&&navigator.serviceWorker.controller)offer(w)})});
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)r.update().catch(()=>{})});
+  }).catch(()=>{});
+  let hinted=true;try{hinted=!!localStorage.getItem('abbametro-hint')}catch{}
+  if(phone&&!navigator.standalone&&!hinted){const ok=()=>{try{localStorage.setItem('abbametro-hint','1')}catch{}};toast('To install: tap Share, then Add to Home Screen.','OK',ok,ok)}
+}
+$('undo').onclick=async()=>{const s=earlier;await leave();switchTo(s);note('Your earlier map is back.')};
+const hot=window.claude?.hot;
+hot?.snapshot?.(state);
+hot?.ready?hot.ready(start):start(hot?.data);
+}
+</script>
+</body>
+</html>

@@ -1868,11 +1868,9 @@ $('save').onclick=async()=>{
   const filename=`${fileName()} ${d.getFullYear()}-${two(d.getMonth()+1)}-${two(d.getDate())} ${two(d.getHours())}${two(d.getMinutes())}.json`;
   const data=JSON.stringify({app:KEY,version:1,...state()});
   try{
-    const to=saver||await getSaver;
-    if(!to){note('Files can\u2019t be saved from this view. Open the map in Claude and try again.');return}
-    await to.save({filename,data});note('Saved as '+filename+'.');
+    await handOver({blob:new Blob([data],{type:'application/json'}),name:filename});note('Saved as '+filename+'.');
   }catch(e){
-    note(e?.code==='declined'?'Not saved.':e?.code==='rate_limited'?'A save is already waiting. Try again in a moment.':
+    note(e?.code==='declined'||e?.name==='AbortError'?'Not saved.':e?.code==='rate_limited'?'A save is already waiting. Try again in a moment.':
       e?.code==='host_unavailable'?'This app can\u2019t save files. Open the map in a browser to save it.':'The file couldn\u2019t be saved. Try again.');
   }
 };
@@ -1947,7 +1945,10 @@ async function handOver({blob,name,photo}){
   const to=saver||await getSaver;
   if(to){await to.save({filename:name,data:blob});return}
   const f=new File([blob],name,{type:blob.type});
-  if(phone&&navigator.canShare?.({files:[f]})){await navigator.share({files:[f]});return}
+  if(phone&&navigator.canShare?.({files:[f]})){
+    try{await navigator.share({files:[f]});return}
+    catch(e){if(e?.name==='AbortError'||photo||e?.name==='NotAllowedError'&&!name.endsWith('.json'))throw e} // a map file can still go out as a download
+  }
   if(window.claude)throw{code:'host_unavailable'};
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);
 }

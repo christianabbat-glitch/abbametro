@@ -113,6 +113,8 @@ dialog h2{margin:0 0 12px;font-size:18px;line-height:1.2}
 #toast button{flex:none;min-height:44px;padding:0 14px;border:1px solid #777;border-radius:4px;background:#111;color:#fff;font-weight:600}#toast #t-act{background:#fff;color:#111;border-color:#fff}
 #pens canvas,#d-pick canvas{flex:none;width:44px;height:26px}
 #d-bar{display:none}#d-more{display:contents}
+#holding{position:absolute;z-index:2;pointer-events:none;display:flex;align-items:center;gap:8px;max-width:calc(100% - 16px);padding:8px 14px 8px 10px;border-radius:8px;background:var(--page);color:var(--ink);font-weight:700;box-shadow:0 4px 18px #0006}#holding span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#view #holding canvas{position:static;flex:none;width:44px;height:26px}#area{-webkit-touch-callout:none}
 #pens h3{margin:4px 0 0;font-size:14px;font-weight:600}
 #pens span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #pens button[aria-pressed=true]{background:var(--page);color:var(--ink);outline:3px solid var(--ink);outline-offset:-2px}
@@ -290,7 +292,7 @@ details[open]>summary::after{transform:rotate(225deg);margin-top:4px}
       <button class="del" id="x-clear">Clear all text</button>
     </div></details>
   </div>
-  <div id="view">
+  <div id="view"><div id="holding" role="status" hidden><canvas></canvas><span></span></div>
     <canvas id="map" aria-label="Map"></canvas>
     <div id="scroll"><div id="area"></div></div>
     <div id="zoom"><button id="cl" class="cam" aria-label="Move view left"><svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8"/></svg></button><button id="cu" class="cam" aria-label="Move view up"><svg viewBox="0 0 24 24"><path d="M4 15l8-8 8 8"/></svg></button><button id="cd" class="cam" aria-label="Move view down"><svg viewBox="0 0 24 24"><path d="M4 9l8 8 8-8"/></svg></button><button id="cr" class="cam" aria-label="Move view right"><svg viewBox="0 0 24 24"><path d="M9 4l8 8-8 8"/></svg></button><button id="zout" aria-label="Zoom out">−</button><button id="zfit">Fit</button><button id="zin" aria-label="Zoom in">+</button></div>
@@ -425,6 +427,12 @@ function draw(){
   ctx.setTransform(k*cell,0,0,k*cell,(a.left-r.left)*k,(a.top-r.top)*k);
   ctx.save();ctx.beginPath();ctx.rect(0,0,W,H);ctx.clip();
   const{near}=paintMap(ctx,cell,true);
+  if(flash&&tab==='draw'){ // the line just picked by holding it lights up for a moment
+    ctx.save();ctx.lineCap=ctx.lineJoin='round';ctx.strokeStyle='rgba(10,99,201,.38)';ctx.lineWidth=(flash.width||50)/100+Math.max(.5,10/cell);ctx.stroke(pathOf(flash).all);ctx.restore();
+    // the line, its stations and the transfers go back on top, so nothing changes color
+    if(!isHub(flash)){putLine(ctx,pathOf(flash),flash);for(const c of flash.stops)stopAt(ctx,flash,c.split(',').map(Number),near.get(flash))}
+    for(const h of[...hubs].sort((a,b)=>a.z-b.z))drawHub(ctx,h,owner);
+  }
   if(tab==='text')drawNoteGuide(ctx);
   if(tab==='names')drawNameGuides(ctx);
   if(tool==='stop'&&hover){
@@ -553,16 +561,16 @@ function snap(p){
 // A second finger turns the touch into a pinch. Whatever the first finger had just started is taken back.
 let before2=null,pinch=null;
 const copyOf=()=>({at:performance.now(),cells:cells.slice(),lines:[...routes,...hubs].map(r=>[r,r.z,new Set(r.track),new Set(r.dots),new Set(r.stops)])});
+function takeBack(){cells.set(before2.cells);for(const[r,z,t,d,s]of before2.lines){r.z=z;r.track=t;r.dots=d;r.stops=s;paths.delete(r)}changed()}
 const two=t=>{const[a,b]=t;return{x:(a.clientX+b.clientX)/2,y:(a.clientY+b.clientY)/2,d:Math.max(20,Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY))}};
 view.addEventListener('touchstart',e=>{
   if(e.touches.length!==2){if(pinch)e.preventDefault();return}
   if(e.target.closest('#zoom'))return;
   e.preventDefault();
   if(before2&&(last||tool==='stop')&&performance.now()-before2.at<400){
-    cells.set(before2.cells);for(const[r,z,t,d,s]of before2.lines){r.z=z;r.track=t;r.dots=d;r.stops=s;paths.delete(r)}
-    changed();
+    takeBack();
   }
-  before2=null;last=from=saved=grab=hover=null;pinch={...two(e.touches),zoom,next:null};
+  dropHold();before2=null;last=from=saved=grab=hover=null;pinch={...two(e.touches),zoom,next:null};
 },{passive:false});
 view.addEventListener('touchmove',e=>{
   if(!pinch)return;e.preventDefault();if(e.touches.length<2)return;
@@ -580,7 +588,7 @@ document.addEventListener('gesturestart',e=>{e.preventDefault();turned=1});
 document.addEventListener('gesturechange',e=>{e.preventDefault();if(pinch||phone||!view.contains(e.target)||!(e.scale>0))return;setZoom(zoom*e.scale/turned,e.clientX,e.clientY);turned=e.scale});
 area.addEventListener('pointerdown',e=>{
   if(!tool||e.button||!e.isPrimary||pinch)return;
-  if(e.pointerType==='touch'&&tool!=='name'&&tool!=='text')before2=copyOf();
+  before2=tab==='draw'||e.pointerType==='touch'&&tool!=='name'&&tool!=='text'?copyOf():null;
   e.preventDefault();
   if(tool==='name'||tool==='text'){area.setPointerCapture(e.pointerId);(tool==='name'?nameDown:textDown)(e);return}
   document.activeElement?.blur();
@@ -591,8 +599,48 @@ area.addEventListener('pointerdown',e=>{
   else{last=p;from=guided?p:null;saved=from&&cells.slice();paint(p,p)}
   hover=last;redraw();
 });
+// Holding still on a line in the DRAW tab switches to it, and dragging on from there draws with it.
+let press=null,resume=null,flash=null;
+const dropHold=()=>{clearTimeout(press?.timer);press=resume=null};
+function lineUnder(e){
+  const a=area.getBoundingClientRect(),x=(e.clientX-a.left)/cell-.5,y=(e.clientY-a.top)/cell-.5,reachable=Math.max(.75,18/cell),found=[];
+  for(const r of[...routes,...hubs]){
+    let near=null;
+    for(const k of neighbors(r).keys()){const c=k.split(',').map(Number),far=Math.hypot(c[0]-x,c[1]-y);if(far<=reachable&&(!near||far<near.far))near={r,c,far}}
+    if(near)found.push(near);
+  }
+  if(!found.length)return null;
+  // of the lines in the nearest cell: the one whose station is there, then the one on top, with transfer styles last
+  const best=Math.min(...found.map(f=>f.far)),rank=f=>(isHub(f.r)?-1e6:0)+(f.r.stops.has(''+f.c)?1e6:0)+f.r.z;
+  const here=found.filter(f=>f.far<best+.01).sort((a,b)=>rank(b)-rank(a)),now=here.findIndex(f=>f.r===pen());
+  return now<0?here[0]:here.length>1?here[(now+1)%here.length]:null; // already drawing with it: try the next one beneath, or leave the stroke alone
+}
+function holdLine(e){
+  const hit=lineUnder(e);if(!hit)return;
+  if(before2)takeBack();
+  before2=null;last=from=saved=hover=null;penId=hit.r.id;
+  if(tool==='stop'&&isHub(hit.r))pick('track');
+  listPens();keep();
+  resume=tool==='track'?{c:hit.c,x:e.clientX,y:e.clientY}:null;
+  navigator.vibrate?.(12);
+  const chip=$('holding'),v=view.getBoundingClientRect();chip.lastChild.textContent=penName(hit.r);chip.hidden=false;penSample(chip.firstChild,hit.r);
+  const w=chip.offsetWidth,h=chip.offsetHeight,y=e.clientY-v.top;
+  chip.style.left=Math.max(8,Math.min(v.width-w-8,e.clientX-v.left-w/2))+'px';chip.style.top=(y-h-44>8?y-h-44:y+44)+'px';
+  flash=hit.r;redraw();clearTimeout(chip.timer);chip.timer=setTimeout(()=>{chip.hidden=true;flash=null;redraw()},1100);
+}
+area.addEventListener('pointerdown',e=>{
+  dropHold();if(tab!=='draw'||e.button||!e.isPrimary||pinch)return;
+  press={x:e.clientX,y:e.clientY};press.timer=setTimeout(()=>{if(press&&!pinch){press=null;holdLine(e)}},450);
+});
+area.addEventListener('contextmenu',e=>{if(tab==='draw'&&e.pointerType==='touch')e.preventDefault()});
+for(const t of['pointerup','pointercancel'])area.addEventListener(t,dropHold);
 area.addEventListener('pointermove',e=>{
   if(!e.isPrimary||pinch)return;
+  if(press&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>10)dropHold();
+  if(resume){
+    if(Math.hypot(e.clientX-resume.x,e.clientY-resume.y)<14)return;
+    const c=resume.c,anchor=(resume=null,beginTrack(c));last=c;from=$('guide').checked?anchor:null;
+  }
   if(grab){(grab.text?textMove:nameMove)(e);return}
   let p=spot(e);
   if(last){

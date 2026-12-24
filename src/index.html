@@ -556,7 +556,10 @@ view.addEventListener('touchmove',e=>{
   });
 },{passive:false});
 for(const t of['touchend','touchcancel'])view.addEventListener(t,e=>{if(!e.touches.length)pinch=null});
-document.addEventListener('gesturestart',e=>e.preventDefault());
+// Safari on a Mac reports a trackpad pinch as its own kind of event; on a phone the touches above already cover it
+let turned=1;
+document.addEventListener('gesturestart',e=>{e.preventDefault();turned=1});
+document.addEventListener('gesturechange',e=>{e.preventDefault();if(pinch||phone||!view.contains(e.target)||!(e.scale>0))return;setZoom(zoom*e.scale/turned,e.clientX,e.clientY);turned=e.scale});
 area.addEventListener('pointerdown',e=>{
   if(!tool||e.button||!e.isPrimary||pinch)return;
   if(e.pointerType==='touch'&&tool!=='name'&&tool!=='text')before2=copyOf();

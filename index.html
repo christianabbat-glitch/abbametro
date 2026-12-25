@@ -1068,7 +1068,10 @@ function moveTrack(a,b){
 }
 /* ---------- even spacing: soft bends, and lines side by side on a diagonal keep the gap they have on the straight ---------- */
 let even=true,laid=new Map(),laidFor=[];
-const PINCH=.5-Math.SQRT1_2/2; // diagonal neighbors are this much closer, for each of the two lines
+// How much two neighbors lose between them on a diagonal, where they are closer. All sizes include the outlines. Any gap
+// they have on the straight stays visible, about halfway between a sliver and its full size; the rest goes to the lines.
+const total=r=>r.width/100+rim(r);
+const squeeze=(a,b)=>{const t=(total(a)+total(b))/2,G=1-t,least=Math.min(G,.1);return Math.max(0,least+.35*(G-least)-(Math.SQRT1_2-t))};
 const minus=(a,b)=>[a[0]-b[0],a[1]-b[1]],times=(a,k)=>[a[0]*k,a[1]*k],plus=(a,b)=>[a[0]+b[0],a[1]+b[1]],dot2=(a,b)=>a[0]*b[0]+a[1]*b[1],cross=(a,b)=>a[0]*b[1]-a[1]*b[0];
 const unit=v=>times(v,1/Math.hypot(...v)),turnOf=(a,b,c)=>{const u=unit(minus(b,a)),v=unit(minus(c,b));return{u,v,by:Math.acos(Math.max(-1,Math.min(1,dot2(u,v)))),way:Math.sign(cross(u,v))}};
 // rounds the corners of a list of points. radii gets the radius that really fit at each one.
@@ -1087,12 +1090,13 @@ function bend(pts,loop,radii,steps=12){
 const soften=pts=>bend(pts,false,pts.map(()=>1.5));
 const softShape=S=>shape(S.runs.map(u=>({pts:bend(u.pts,u.loop,u.pts.map(()=>1.5)),loop:u.loop})),S.cap);
 // Moves a list of points sideways, straight parts by flat and diagonal ones by slope, and rounds the corners to match.
-function beside(pts,radii,side,flat,slope,more){
-  const n=pts.length,seg=pts.slice(1).map((q,i)=>{const t=unit(minus(q,pts[i])),d=(Math.abs(t[0]*t[1])>.1?slope:flat)+more;return{t,p:plus(pts[i],times([-t[1],t[0]],side*d)),q:plus(q,times([-t[1],t[0]],side*d))}});
+// xs holds what is taken off at each point along a diagonal; sign says whether that moves the points in or out.
+function beside(pts,radii,side,flat,slope,more,xs,sign){
+  const n=pts.length,seg=pts.slice(1).map((q,i)=>{const t=unit(minus(q,pts[i])),dia=Math.abs(t[0]*t[1])>.1,at=k=>plus(pts[k],times([-t[1],t[0]],side*((dia?slope+sign*xs[k]:flat)+more)));return{t,p:at(i),q:at(i+1)}});
   const out=[seg[0].p],R=[0];
   for(let i=1;i<n-1;i++){
     const a=seg[i-1],b=seg[i],x=cross(a.t,b.t);
-    out.push(Math.abs(x)<1e-6?b.p:plus(a.p,times(a.t,cross(minus(b.p,a.p),b.t)/x)));
+    out.push(Math.abs(x)<1e-6?b.p:plus(a.q,times(a.t,cross(minus(b.p,a.q),b.t)/x)));
     const in_=side*Math.sign(x);R.push(radii[i]?Math.max(.02,radii[i]-in_*((Math.abs(x)>.9?Math.SQRT1_2/2:0)+more)):0);
   }
   out.push(seg[n-2].q);R.push(0);
@@ -1135,6 +1139,29 @@ function layLines(){
   });
   const out=e=>e.next&&unit(minus(e.next.q,e.p)).map(v=>Math.round(v*100)/100);
   for(const r of routes)laid.set(r,{runs:[],cuts:[],near:new Set(),mates:new Map()});
+  // Everyone in a group side by side loses the same share of its thickness, so the lines stay alike. This gives, along the
+  // stretch two neighbors have in common, what the one on the lower-numbered diagonal loses to the gap between them.
+  const profiles=new Map(),profile=(a,b,lo,hi)=>{ // a is on the lower-numbered diagonal
+    let list=profiles.get(a);if(!list)profiles.set(a,list=new Map());
+    if(list.has(b))return list.get(b);
+    const two=squeeze(a.r,b.r),share=u=>{
+      const chain=(q,w)=>{ // the lines further out on one side, as far as they run along and are squeezed too
+        const got=[];
+        for(let k=1,last=q;;k++){
+          const o=(lanes.get(q.down+'|'+(q.lane+w*k))||[]).find(o=>o.r!==last.r&&u>=o.lo-k-.01&&u<=o.hi+k+.01),t=o?squeeze(last.r,o.r):0;
+          if(!(t>0))return got;
+          got.push({r:o.r,two:t});last=o;
+        }
+      };
+      const under=chain(a,-1),over=chain(b,1),line=[...under.map(q=>q.r).reverse(),a.r,b.r,...over.map(q=>q.r)],gaps=[...under.map(q=>q.two).reverse(),two,...over.map(q=>q.two)];
+      const k=gaps.reduce((v,g)=>v+g,0)/line.reduce((v,r)=>v+total(r),0);
+      let taken=0;for(let i=0;i<=under.length;i++){const low=Math.max(0,Math.min(gaps[i],total(line[i])*k-taken));if(i===under.length)return low;taken=gaps[i]-low}
+    };
+    const n=Math.max(1,Math.ceil(hi-lo)),raw=Array.from({length:n+1},(_,i)=>two?share(lo+(hi-lo)*i/n):0);
+    // where a line joins or leaves the group, the others change gradually
+    const xs=raw.map((v,i)=>{let sum=0,m=0;for(let k=-3;k<=3;k++){sum+=raw[Math.max(0,Math.min(n,i+k))];m++}return sum/m}),f={two,lo,hi,xs,at:u=>{const v=Math.max(0,Math.min(n,(u-lo)/(hi-lo)*n)),i=Math.min(n-1,Math.floor(v));return xs[i]+(xs[i+1]-xs[i])*(v-i)}};
+    list.set(b,f);return f;
+  };
   const cellsOf=new Map(routes.map(r=>[r,new Set([...r.track].flatMap(k=>ends(k).map(String)))]));
   for(const s of all){
     s.pairs=[];
@@ -1142,21 +1169,22 @@ function layLines(){
       const lo=Math.max(s.lo,o.lo),hi=Math.min(s.hi,o.hi);
       if(o.r!==s.r&&hi-lo>=1)s.pairs.push({o,lo,hi,w,to:s.down?[-w,w]:[w,w]});
     }
-    const L=laid.get(s.r),sides=new Set(s.pairs.map(p=>p.w)).size;
-    if(!sides)continue;
-    const pinch=Math.min(PINCH,.004*s.r.width/sides); // a line never loses more than about 40% of its thickness
-    const stretch=(q,lo,hi,through)=>{ // the part of q between lo and hi, going on around its bends where through says so
-      const e=q.ends,t=unit(minus(e[1].p,e[0].p)),pts=[],R=[],caps=[];
+    const L=laid.get(s.r);
+    const stretch=(q,lo,hi,through,x)=>{ // the part of q between lo and hi, going on around its bends where through says so
+      const e=q.ends,t=unit(minus(e[1].p,e[0].p)),pts=[],R=[],caps=[],X=[];let first;
       const go=(k,v)=>{
-        const E=e[k],far=k?1:-1,add=(p,r)=>{if(k){pts.push(p);R.push(r)}else{pts.unshift(p);R.unshift(r)}};
+        const E=e[k],far=k?1:-1,add=(p,r)=>{if(k){pts.push(p);R.push(r);X.push(x(v))}else{pts.unshift(p);R.unshift(r);X.unshift(x(v))}};
         if(!through[k]){add(plus(e[0].p,times(t,(v-q.lo)*Math.SQRT1_2)),0);return}
-        if(through[k]==='end'||!E.next){if(!E.next)caps.push(E.p);add(through[k]==='end'||caps.length?plus(E.p,times(t,through.own?far:0)):E.p,0);return}
+        if(through[k]==='end'||!E.next){if(!E.next){caps.push(E.p);if(!k)first=E.p}add(through[k]==='end'||caps.length?plus(E.p,times(t,through.own?far:0)):E.p,0);return}
         add(E.p,E.R);const d=minus(E.next.q,E.p),l=Math.hypot(...d);add(plus(E.p,times(d,Math.min(l*(E.next.more?.5:1),1.4)/l)),0);
       };
-      go(0,lo);go(1,hi);
-      return{pts,R,caps,t};
+      go(0,lo);
+      for(let v=Math.ceil(lo)+1;v<hi-.9;v++)if(Math.abs(x(v-1)-2*x(v)+x(v+1))>1e-6){pts.push(plus(e[0].p,times(t,(v-q.lo)*Math.SQRT1_2)));R.push(0);X.push(x(v))}
+      go(1,hi);
+      return{pts,R,caps,t,X,first};
     };
-    for(const{o,lo,hi,to}of s.pairs){
+    for(const{o,lo,hi,to,w}of s.pairs){
+      const f=w>0?profile(s,o,lo,hi):profile(o,s,lo,hi),x=w>0?f.at:u=>f.two-f.at(u);
       const alike=k=>Math.abs((k?s.hi-o.hi:s.lo-o.lo))<=1.01&&''+out(s.ends[k])===''+out(o.ends[k]);
       const clear=(q,k,dir)=>{const w=out(q.ends[k]);return!w||dot2(w,dir)<=.01||alike(k)};
       const back=times(to,-1),mid=(lo+hi)/2;
@@ -1169,9 +1197,9 @@ function layLines(){
       const joins=[0,1].map(k=>(k?o.hi<=s.hi+1.01:o.lo>=s.lo-1.01)&&onto(o,s.r,k)||(k?s.hi<=o.hi+1.01:s.lo>=o.lo-1.01)&&onto(s,o.r,k));
       const from_=joins[0]?lo+1.5:lo,to_=joins[1]?hi-1.5:hi;if(to_-from_<.5)continue;
       for(const k of[0,1])if(joins[k])its[k]=mine[k]=false;
-      const A=stretch(s,joins[0]?from_:mine[0]?lo:Math.min(mid,lo+1.5),joins[1]?to_:mine[1]?hi:Math.max(mid,hi-1.5),mine),B=stretch(o,its[0]?lo:joins[0]?from_:Math.max(o.lo,lo-1),its[1]?hi:joins[1]?to_:Math.min(o.hi,hi+1),its);
+      const A=stretch(s,joins[0]?from_:mine[0]?lo:Math.min(mid,lo+1.5),joins[1]?to_:mine[1]?hi:Math.max(mid,hi-1.5),mine,x),B=stretch(o,its[0]?lo:joins[0]?from_:Math.max(o.lo,lo-1),its[1]?hi:joins[1]?to_:Math.min(o.hi,hi+1),its,x);
       const sideOf=(t,d)=>Math.sign(dot2([-t[1],t[0]],d)),gap=1-(s.r.width+o.r.width)/200-(rim(s.r)+rim(o.r))/2;
-      L.cuts.push({A,B,sa:sideOf(A.t,to),sb:sideOf(B.t,back),pinch,tuck:gap<.03&&(s.r.z<o.r.z)?.03:0}); // lines that touch overlap a hair, so no seam shows
+      L.cuts.push({A,B,sa:sideOf(A.t,to),sb:sideOf(B.t,back),tuck:gap<.03&&(s.r.z<o.r.z)?.03:0}); // lines that touch overlap a hair, so no seam shows
       const cells=(q,f)=>{const n=Math.round((q.hi-q.lo)/2)+1,t=unit(minus(q.ends[1].p,q.ends[0].p)).map(Math.sign);for(let i=0;i<=n;i++){const c=cellOf(plus(q.ends[0].p,times(t,i))),v=q.lo+2*i;if(v<=q.hi+.5&&v>=lo-1.1&&v<=hi+1.1)f(''+c)}};
       cells(s,c=>L.near.add(c));cells(o,c=>{if(o.r.stops.has(c))L.mates.set(c,o.r)});
     }
@@ -1183,13 +1211,13 @@ function layLines(){
 function shaved(r,h){
   const L=even&&laid.get(r);if(!L)return[];
   const list=[];
-  for(const{A,B,sa,sb,pinch,tuck}of L.cuts){
+  for(const{A,B,sa,sb,tuck}of L.cuts){
     const k=h+tuck;
     // a touch outside the edge on straight parts, where there is nothing to take off
-    list.push(area2(beside(A.pts,A.R,sa,.515,.5-pinch,k-.5),beside(A.pts,A.R,sa,.515,.5-pinch,k-.15)));
-    const far=Math.SQRT1_2-.5+pinch;
-    list.push(area2(bend(B.pts,false,[...B.R]),beside(B.pts,B.R,sb,.5,far,.5-k)));
-    for(const c of B.caps){const p=new Path2D();p.arc(...c,far+.5-k,0,7);list.push(p)}
+    if(A.X.some(v=>v>.002))list.push(area2(beside(A.pts,A.R,sa,.515,.5,k-.5,A.X,-1),beside(A.pts,A.R,sa,.515,.5,k-.15,A.X,-1)));
+    const far=Math.SQRT1_2-.5;
+    list.push(area2(bend(B.pts,false,[...B.R]),beside(B.pts,B.R,sb,.5,far,.5-k,B.X,1)));
+    for(const c of B.caps){const p=new Path2D();p.arc(...c,far+.5-k+(c===B.first?B.X[0]:B.X[B.X.length-1]),0,7);list.push(p)}
   }
   return list;
 }

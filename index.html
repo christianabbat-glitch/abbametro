@@ -159,7 +159,7 @@ details[open]>summary::after{transform:rotate(225deg);margin-top:4px}
 [role=tablist]{gap:2px;padding-left:8px;padding-right:8px}[role=tab]{padding:0 4px;font-size:14px}
 .work,.work.wide{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}.work.long{grid-template-rows:fit-content(50%) minmax(0,1fr)}.work.wide{grid-template-rows:minmax(0,1fr)}.work.wide #view{display:none}
 #menu{grid-template-columns:minmax(0,1fr) auto;gap:10px}.menu{padding:12px 16px}
-.dims,.menu p,.menu .more{grid-column:1/-1}.menu .more{order:1;grid-template-columns:auto auto 1fr;gap:14px}.menu .check{gap:8px}.menu p{order:2}#files{grid-column:1/-1;order:1}
+.dims,.menu p,.menu .more{grid-column:1/-1}.menu .more{order:1;grid-template-columns:auto 1fr;gap:2px 20px;align-items:center}#brushrow{grid-area:1/2}#clear{grid-area:2/2}.menu .check{gap:8px}.menu p{order:2}#files{grid-column:1/-1;order:1}
 .dims label{display:flex;align-items:center;gap:8px}.dims input{margin:0}
 .kinds{grid-template-columns:1fr 1fr;align-content:center}
 .kinds kbd{display:none}#pens{align-content:start;grid-template-columns:minmax(0,1fr)}#drawing{position:relative;z-index:3;overflow:visible;grid-template-columns:minmax(0,1fr);gap:8px;padding:10px 12px}
@@ -196,6 +196,7 @@ details[open]>summary::after{transform:rotate(225deg);margin-top:4px}
     </div>
     <div class="more">
       <label class="check"><input id="guide" type="checkbox">Guide</label>
+      <label class="check"><input id="even" type="checkbox">Even spacing</label>
       <button id="clear">Clear map</button>
       <label id="brushrow">Brush size<output id="b-out">1 cell</output><input id="brush" type="range" min="1" max="5" step="1" value="1"></label>
     </div>
@@ -332,7 +333,7 @@ let tool=null,hover=null,zoom=1,cell=4,shapes=null,queued=false;
 
 /* ---------- saving ---------- */
 let mapId=null,mapName=''; // which map in My maps is open
-const state=()=>({mapId,mapName,tab,penId,looks,notes:notes.filter(n=>n.text.trim()),labelStyle,names:[...names].filter(([,n])=>n.text.trim()).map(([k,{text,mode,spot,dx,dy,align}])=>[k,{text,mode,spot,dx,dy,align}]),openHub,hubs:hubs.map(h=>({...h,track:[...h.track],dots:[...h.dots],stops:[]})),routes:routes.map(r=>({...r,track:[...r.track],dots:[...r.dots],stops:[...r.stops]})),open,W,H,colors,guide:$('guide').checked,brush,cells:cells.join('')});
+const state=()=>({mapId,mapName,tab,penId,looks,notes:notes.filter(n=>n.text.trim()),labelStyle,names:[...names].filter(([,n])=>n.text.trim()).map(([k,{text,mode,spot,dx,dy,align}])=>[k,{text,mode,spot,dx,dy,align}]),openHub,hubs:hubs.map(h=>({...h,track:[...h.track],dots:[...h.dots],stops:[]})),routes:routes.map(r=>({...r,track:[...r.track],dots:[...r.dots],stops:[...r.stops]})),open,W,H,colors,guide:$('guide').checked,even,brush,cells:cells.join('')});
 let timer;
 let loaded=false; // never save before the saved map has been read, or a failed start would overwrite it
 const store=()=>{if(!loaded)return;const s=state();try{localStorage.setItem(KEY,JSON.stringify(s))}catch{}shelve(s)};
@@ -402,16 +403,32 @@ const canvas=$('map'),ctx=canvas.getContext('2d'),view=$('view'),area=$('area'),
 const layer=document.createElement('canvas'),lay=layer.getContext('2d');
 function redraw(){if(!queued){queued=true;requestAnimationFrame(draw)}}
 let covered=new Set(); // stations a transfer paints over, which need no hole
-const holesIn=r=>gapOf(r)?[...r.stops].filter(c=>!covered.has(c)).map(c=>c.split(',').map(v=>+v+.5)):[];
+const holesIn=r=>{
+  const own=gapOf(r)?[...r.stops].filter(c=>!covered.has(c)).map(c=>c.split(',').map(v=>+v+.5)):[];
+  // side by side on a diagonal, a big station's gap reaches into the next line too
+  if(even&&laid.get(r))for(const[c,o]of laid.get(r).mates)if(gapOf(o)&&!covered.has(c)&&!r.stops.has(c))own.push([...c.split(',').map(v=>+v+.5),o]);
+  return own;
+};
+const inner=document.createElement('canvas'),inn=inner.getContext('2d');
+// a line that shares an edge on a diagonal: the outline and the color are each cut to that edge
+function drawShaved(S,r,off,m){
+  const cut=(x,list)=>{x.save();x.globalCompositeOperation='destination-out';x.fillStyle='#000';for(const p of list)x.fill(p);x.restore()},o=rim(r),T=r.width/100;
+  if(!o){drawLine(lay,S,r);cut(lay,off);return}
+  const{width:w,height:h}=layer,put=()=>{lay.save();lay.setTransform(1,0,0,1,0,0);lay.drawImage(inner,0,0);lay.restore()},fresh=()=>{inner.width=w;inner.height=h;inn.setTransform(m)},edge=shaved(r,(T-o)/2);
+  const solid=(x,width,color)=>{x.save();x.lineCap=x.lineJoin='round';x.lineWidth=width;x.strokeStyle=color;x.stroke(S.all);x.restore()};
+  solid(lay,T+o,r.outlineColor);cut(lay,off);
+  if(r.style!=='solid'){fresh();solid(inn,Math.max((T-o)*.5,T-o-2/Math.hypot(m.a,m.b)),'#000');cut(inn,edge);lay.save();lay.globalCompositeOperation='destination-out';put();lay.restore()}
+  fresh();drawLine(inn,S,r,true);cut(inn,edge);put();
+}
 function putLine(c,S,r,only){
-  const holes=holesIn(r);
-  if(r.style==='solid'&&!only&&!holes.length){drawLine(c,S,r);return}
+  const holes=holesIn(r),off=shaved(r,(r.width/100+rim(r))/2);
+  if(r.style==='solid'&&!only&&!holes.length&&!off.length){drawLine(c,S,r);return}
   const w=c.canvas.width,h=c.canvas.height,m=c.getTransform();
   if(layer.width!==w||layer.height!==h){layer.width=w;layer.height=h}
   lay.setTransform(1,0,0,1,0,0);lay.clearRect(0,0,w,h);lay.setTransform(m);
-  drawLine(lay,S,r);
+  if(off.length)drawShaved(S,r,off,m);else drawLine(lay,S,r);
   if(only){ // keep just the part of the line inside this area
-    const wide=r.width/100+rim(r)+.06;
+    const wide=r.width/100+rim(r)+(even?.6:.06);
     scratch.width=w;scratch.height=h;sc.setTransform(m);
     sc.lineWidth=wide;sc.lineJoin='round';sc.lineCap='butt';sc.stroke(only.all);
     sc.beginPath();sc.arc(...only.mid,wide/2,0,7);sc.fill();
@@ -419,7 +436,7 @@ function putLine(c,S,r,only){
   }
   if(holes.length){ // cut the line open around its stations, so whatever is beneath shows
     lay.save();lay.globalCompositeOperation='destination-out';lay.fillStyle='#000';
-    for(const[x,y]of holes){lay.beginPath();blot(lay,r.shape,x,y,gapOf(r),tilted(r,x-.5,y-.5));lay.fill()}
+    for(const[x,y,o=r]of holes){lay.beginPath();blot(lay,o.shape,x,y,gapOf(o),tilted(o,x-.5,y-.5));lay.fill()}
     lay.restore();
   }
   c.save();c.setTransform(1,0,0,1,0,0);c.drawImage(layer,0,0);c.restore();
@@ -467,6 +484,7 @@ function paintMap(ctx,size,grid){
     for(let y=1;y<H;y++){ctx.moveTo(0,y);ctx.lineTo(W,y)}
     ctx.strokeStyle='rgba(120,120,120,.28)';ctx.lineWidth=1/cell/(devicePixelRatio||1);ctx.stroke();
   }
+  layLines();
   drawNotes(ctx,true);
   const stack=stacked(),near=new Map(stack.map(r=>[r,neighbors(r)]));
   covered=new Set(hubs.filter(h=>h.kind!=='outline').flatMap(h=>[...neighbors(h).keys()]));
@@ -723,7 +741,7 @@ function shiftRoutes(dx,dy){
 }
 const WAYS={up:[0,-1],down:[0,1],left:[-1,0],right:[1,0]};
 for(const b of document.querySelectorAll('[data-go]'))b.onclick=()=>(tab==='map'?shift:tab==='text'?shiftNotes:shiftRoutes)(...WAYS[b.dataset.go]);
-$('guide').onchange=store;$('brush').oninput=()=>{setBrush(+$('brush').value);redraw()};$('brush').onchange=store;
+$('guide').onchange=store;$('even').onchange=e=>{setEven(e.target.checked);redraw();keep()};$('brush').oninput=()=>{setBrush(+$('brush').value);redraw()};$('brush').onchange=store;
 // a button that destroys something asks for a second press
 function twice(btn,ask,act){
   const label=btn.textContent;let t=null;
@@ -821,13 +839,13 @@ function shape(runs,cap='round'){
 const rim=r=>r.outline?r.width*r.outlineWidth/1e4:0; // outline thickness in cells
 const scratch=document.createElement('canvas'),sc=scratch.getContext('2d');
 // Needs a see-through layer of its own unless the line is solid, so gaps show whatever is behind it.
-function drawLine(c,S,r){
+function drawLine(c,S,r,bare){
   // the outline is centered on the line's edge, so full-width lines in neighboring cells share one border
   const T=r.width/100,o=rim(r),w=T-o,u=Math.max(T,.3),m=c.getTransform(),px=1/Math.hypot(m.a,m.b);
   const line=(x,path,width,color,dash=[],cap=S.cap)=>{x.lineJoin='round';x.lineWidth=width;x.strokeStyle=color;x.setLineDash(dash);x.lineCap=cap;x.stroke(path)};
   const cut=(width,cap)=>{c.globalCompositeOperation='destination-out';line(c,S.all,width,'#000',[],cap);c.globalCompositeOperation='source-over'};
   c.save();
-  if(r.outline){
+  if(r.outline&&!bare){
     line(c,S.all,T+o,r.outlineColor);
     // leave the outline a pixel wider inside, so the line overlaps it and no background shows at the join
     if(r.style!=='solid')cut(Math.max(w*.5,w-2*px));
@@ -864,7 +882,7 @@ const gapOf=r=>{
 const follows=r=>r.shape==='square'?r.follow!==false:r.shape==='diamond'&&r.follow===true;
 // A stop turns only where all of the track at it is diagonal; on a corner it stays upright.
 const tilted=(r,x,y)=>{
-  if(!follows(r))return false;
+  if(!follows(r)||even&&(besideGap(r)||stopSize(r))>.72&&laid.get(r)?.near.has(x+','+y))return false; // too big to turn beside another line
   const T=r.track;
   return(T.has(`${x},${y},1`)||T.has(`${x-1},${y-1},1`)||T.has(`${x},${y},3`)||T.has(`${x+1},${y-1},3`))
     &&!(T.has(`${x},${y},0`)||T.has(`${x-1},${y},0`)||T.has(`${x},${y},2`)||T.has(`${x},${y-1},2`));
@@ -1048,8 +1066,140 @@ function moveTrack(a,b){
   tip={r,c:stroke[stroke.length-1]};settle(r);
   return end;
 }
-// joins the steps into the longest runs it can, straightest way through each junction; every bend is exactly at a cell's center
+/* ---------- even spacing: soft bends, and lines side by side on a diagonal keep the gap they have on the straight ---------- */
+let even=true,laid=new Map(),laidFor=[];
+const PINCH=.5-Math.SQRT1_2/2; // diagonal neighbors are this much closer, for each of the two lines
+const minus=(a,b)=>[a[0]-b[0],a[1]-b[1]],times=(a,k)=>[a[0]*k,a[1]*k],plus=(a,b)=>[a[0]+b[0],a[1]+b[1]],dot2=(a,b)=>a[0]*b[0]+a[1]*b[1],cross=(a,b)=>a[0]*b[1]-a[1]*b[0];
+const unit=v=>times(v,1/Math.hypot(...v)),turnOf=(a,b,c)=>{const u=unit(minus(b,a)),v=unit(minus(c,b));return{u,v,by:Math.acos(Math.max(-1,Math.min(1,dot2(u,v)))),way:Math.sign(cross(u,v))}};
+// rounds the corners of a list of points. radii gets the radius that really fit at each one.
+function bend(pts,loop,radii,steps=12){
+  const n=pts.length,out=[],is=i=>loop||i>0&&i<n-1;
+  pts.forEach((b,i)=>{
+    if(!is(i)||n<3){out.push(b);return}
+    const a=pts[(i+n-1)%n],c=pts[(i+1)%n],{u,v,by,way}=turnOf(a,b,c);
+    if(by<.01||by>1.7||!(radii[i]>0)){radii[i]=0;out.push(b);return}
+    const room=(q,j)=>Math.hypot(...minus(q,b))*(is(j)?.5:1),k=Math.tan(by/2),cut=Math.min(radii[i]*k,room(a,(i+n-1)%n),room(c,(i+1)%n)),R=radii[i]=cut/k;
+    const s=plus(b,times(u,-cut)),o=plus(s,times([-u[1]*way,u[0]*way],R)),t=Math.atan2(s[1]-o[1],s[0]-o[0]);
+    for(let j=0;j<=steps;j++){const w=t+way*by*j/steps;out.push([o[0]+R*Math.cos(w),o[1]+R*Math.sin(w)])}
+  });
+  return out;
+}
+const soften=pts=>bend(pts,false,pts.map(()=>1.5));
+const softShape=S=>shape(S.runs.map(u=>({pts:bend(u.pts,u.loop,u.pts.map(()=>1.5)),loop:u.loop})),S.cap);
+// Moves a list of points sideways, straight parts by flat and diagonal ones by slope, and rounds the corners to match.
+function beside(pts,radii,side,flat,slope,more){
+  const n=pts.length,seg=pts.slice(1).map((q,i)=>{const t=unit(minus(q,pts[i])),d=(Math.abs(t[0]*t[1])>.1?slope:flat)+more;return{t,p:plus(pts[i],times([-t[1],t[0]],side*d)),q:plus(q,times([-t[1],t[0]],side*d))}});
+  const out=[seg[0].p],R=[0];
+  for(let i=1;i<n-1;i++){
+    const a=seg[i-1],b=seg[i],x=cross(a.t,b.t);
+    out.push(Math.abs(x)<1e-6?b.p:plus(a.p,times(a.t,cross(minus(b.p,a.p),b.t)/x)));
+    const in_=side*Math.sign(x);R.push(radii[i]?Math.max(.02,radii[i]-in_*((Math.abs(x)>.9?Math.SQRT1_2/2:0)+more)):0);
+  }
+  out.push(seg[n-2].q);R.push(0);
+  return bend(out,false,R);
+}
+const area2=(a,b)=>{const p=new Path2D();[...a,...[...b].reverse()].forEach((q,i)=>p[i?'lineTo':'moveTo'](...q));p.closePath();return p};
+function layLines(){
+  if(!even)return;
+  const raw=routes.map(rawOf),key=[...raw,routes.map(r=>[r.width,r.outline,r.outlineWidth,r.z,r.shape,r.match]).join()];
+  if(key.length===laidFor.length&&key.every((v,i)=>v===laidFor[i]))return;
+  laidFor=key;laid=new Map();
+  const runs=[],corners=new Map(),cellOf=q=>[Math.floor(q[0]),Math.floor(q[1])];
+  routes.forEach((r,k)=>{for(const u of raw[k].runs)runs.push({r,pts:u.pts,loop:u.loop,radii:u.pts.map(()=>0)})});
+  const each=(u,f)=>u.pts.forEach((b,i)=>{const n=u.pts.length;if(n>2&&(u.loop||i&&i<n-1))f(b,i,turnOf(u.pts[(i+n-1)%n],b,u.pts[(i+1)%n]))});
+  const square=t=>Math.abs(t.by-Math.PI/2)<.1,inner=t=>minus(t.v,t.u).map(v=>Math.abs(v)<.01?0:Math.sign(v));
+  for(const u of runs)each(u,(b,i,t)=>{if(square(t)){const k=cellOf(b)+'|'+inner(t);corners.set(k,corners.get(k)||u.r.stops.has(''+cellOf(b)))}});
+  for(const u of runs){
+    each(u,(b,i,t)=>{
+      const c=cellOf(b),stop=u.r.stops.has(''+c);
+      if(!square(t)){u.radii[i]=stop?1:1.5;return}
+      // right angles nested in each other share a center, and stay tight around a station
+      const d=inner(t),at=k=>plus(c,times(d,k))+'|'+d;let lane=0,k=0,near=stop;
+      while(corners.has(at(lane+1)))near||=corners.get(at(++lane));
+      while(corners.has(at(--k)))near||=corners.get(at(k));
+      u.radii[i]=(near?.25:.6)+(near?0:lane*(d[0]&&d[1]?1:Math.SQRT1_2));
+    });
+    u.soft=bend(u.pts,u.loop,u.radii);
+  }
+  // every diagonal stretch, by direction and by which diagonal it's on
+  const lanes=new Map(),all=[];
+  for(const u of runs)u.pts.forEach((a,i)=>{
+    const n=u.pts.length,j=(i+1)%n;if(j===0&&!u.loop)return;
+    const b=u.pts[j],d=minus(b,a);if(Math.abs(d[0]*d[1])<1e-6)return;
+    const down=d[0]*d[1]>0,along=q=>down?q[0]+q[1]:q[0]-q[1],lane=Math.round(down?a[1]-a[0]:a[0]+a[1]),flip=along(a)>along(b);
+    const n_=m=>u.pts[(m+n)%n],has=m=>u.loop||m>=0&&m<n,near=(m,f)=>has(m)?{q:n_(m),more:has(f),R:0}:null;
+    const s={u,r:u.r,down,lane,lo:Math.min(along(a),along(b)),hi:Math.max(along(a),along(b)),ends:[{p:a,R:u.radii[i],next:near(i-1,i-2)},{p:b,R:u.radii[j],next:near(j+1,j+2)}]};
+    if(!u.loop){if(i===0)s.ends[0].next=null;if(j===n-1)s.ends[1].next=null}
+    if(flip)s.ends.reverse();
+    all.push(s);const k=down+'|'+lane;lanes.has(k)||lanes.set(k,[]);lanes.get(k).push(s);
+  });
+  const out=e=>e.next&&unit(minus(e.next.q,e.p)).map(v=>Math.round(v*100)/100);
+  for(const r of routes)laid.set(r,{runs:[],cuts:[],near:new Set(),mates:new Map()});
+  const cellsOf=new Map(routes.map(r=>[r,new Set([...r.track].flatMap(k=>ends(k).map(String)))]));
+  for(const s of all){
+    s.pairs=[];
+    for(const w of[-1,1])for(const o of lanes.get(s.down+'|'+(s.lane+w))||[]){
+      const lo=Math.max(s.lo,o.lo),hi=Math.min(s.hi,o.hi);
+      if(o.r!==s.r&&hi-lo>=1)s.pairs.push({o,lo,hi,w,to:s.down?[-w,w]:[w,w]});
+    }
+    const L=laid.get(s.r),sides=new Set(s.pairs.map(p=>p.w)).size;
+    if(!sides)continue;
+    const pinch=Math.min(PINCH,.004*s.r.width/sides); // a line never loses more than about 40% of its thickness
+    const stretch=(q,lo,hi,through)=>{ // the part of q between lo and hi, going on around its bends where through says so
+      const e=q.ends,t=unit(minus(e[1].p,e[0].p)),pts=[],R=[],caps=[];
+      const go=(k,v)=>{
+        const E=e[k],far=k?1:-1,add=(p,r)=>{if(k){pts.push(p);R.push(r)}else{pts.unshift(p);R.unshift(r)}};
+        if(!through[k]){add(plus(e[0].p,times(t,(v-q.lo)*Math.SQRT1_2)),0);return}
+        if(through[k]==='end'||!E.next){if(!E.next)caps.push(E.p);add(through[k]==='end'||caps.length?plus(E.p,times(t,through.own?far:0)):E.p,0);return}
+        add(E.p,E.R);const d=minus(E.next.q,E.p),l=Math.hypot(...d);add(plus(E.p,times(d,Math.min(l*(E.next.more?.5:1),1.4)/l)),0);
+      };
+      go(0,lo);go(1,hi);
+      return{pts,R,caps,t};
+    };
+    for(const{o,lo,hi,to}of s.pairs){
+      const alike=k=>Math.abs((k?s.hi-o.hi:s.lo-o.lo))<=1.01&&''+out(s.ends[k])===''+out(o.ends[k]);
+      const clear=(q,k,dir)=>{const w=out(q.ends[k]);return!w||dot2(w,dir)<=.01||alike(k)};
+      const back=times(to,-1),mid=(lo+hi)/2;
+      // the line itself: along the shared part, and around a bend where it's the one to leave
+      const mine=[s.lo>=o.lo-1.01&&(clear(s,0,to)||'end'),s.hi<=o.hi+1.01&&(clear(s,1,to)||'end')];mine.own=true;
+      // its neighbor: what lies between that line's center and the gap beside it
+      const its=[o.lo>=s.lo-1.01&&(clear(o,0,back)||'end'),o.hi<=s.hi+1.01&&(clear(o,1,back)||'end')];
+      // where the two merge onto the same track there is no gap to keep, so the neighbor stops short of that
+      const onto=(q,r,k)=>{const e=q.ends[k],c=cellOf(e.p),on=cellsOf.get(r);return on.has(''+c)||!!e.next&&on.has(''+plus(c,minus(e.next.q,e.p).map(v=>Math.abs(v)<.01?0:Math.sign(v))))};
+      const joins=[0,1].map(k=>(k?o.hi<=s.hi+1.01:o.lo>=s.lo-1.01)&&onto(o,s.r,k)||(k?s.hi<=o.hi+1.01:s.lo>=o.lo-1.01)&&onto(s,o.r,k));
+      const from_=joins[0]?lo+1.5:lo,to_=joins[1]?hi-1.5:hi;if(to_-from_<.5)continue;
+      for(const k of[0,1])if(joins[k])its[k]=mine[k]=false;
+      const A=stretch(s,joins[0]?from_:mine[0]?lo:Math.min(mid,lo+1.5),joins[1]?to_:mine[1]?hi:Math.max(mid,hi-1.5),mine),B=stretch(o,its[0]?lo:joins[0]?from_:Math.max(o.lo,lo-1),its[1]?hi:joins[1]?to_:Math.min(o.hi,hi+1),its);
+      const sideOf=(t,d)=>Math.sign(dot2([-t[1],t[0]],d)),gap=1-(s.r.width+o.r.width)/200-(rim(s.r)+rim(o.r))/2;
+      L.cuts.push({A,B,sa:sideOf(A.t,to),sb:sideOf(B.t,back),pinch,tuck:gap<.03&&(s.r.z<o.r.z)?.03:0}); // lines that touch overlap a hair, so no seam shows
+      const cells=(q,f)=>{const n=Math.round((q.hi-q.lo)/2)+1,t=unit(minus(q.ends[1].p,q.ends[0].p)).map(Math.sign);for(let i=0;i<=n;i++){const c=cellOf(plus(q.ends[0].p,times(t,i))),v=q.lo+2*i;if(v<=q.hi+.5&&v>=lo-1.1&&v<=hi+1.1)f(''+c)}};
+      cells(s,c=>L.near.add(c));cells(o,c=>{if(o.r.stops.has(c))L.mates.set(c,o.r)});
+    }
+  }
+  for(const u of runs){const L=laid.get(u.r);L.runs.push({pts:u.soft,loop:u.loop});(L.rough||=[]).push({pts:bend(u.pts,u.loop,[...u.radii],3),loop:u.loop})}
+  for(const L of laid.values())L.S=shape(L.runs);
+}
+// What comes off a line whose edge is h from its center: past the edge it shares, and anything too close to its neighbor.
+function shaved(r,h){
+  const L=even&&laid.get(r);if(!L)return[];
+  const list=[];
+  for(const{A,B,sa,sb,pinch,tuck}of L.cuts){
+    const k=h+tuck;
+    // a touch outside the edge on straight parts, where there is nothing to take off
+    list.push(area2(beside(A.pts,A.R,sa,.515,.5-pinch,k-.5),beside(A.pts,A.R,sa,.515,.5-pinch,k-.15)));
+    const far=Math.SQRT1_2-.5+pinch;
+    list.push(area2(bend(B.pts,false,[...B.R]),beside(B.pts,B.R,sb,.5,far,.5-k)));
+    for(const c of B.caps){const p=new Path2D();p.arc(...c,far+.5-k,0,7);list.push(p)}
+  }
+  return list;
+}
+const isRoute=r=>'ink'in r;
 function pathOf(r){
+  if(!even||!isRoute(r))return rawOf(r);
+  return laid.get(r)?.S||softShape(rawOf(r));
+}
+// joins the steps into the longest runs it can, straightest way through each junction; every bend is exactly at a cell's center
+function rawOf(r){
   const key=r.width+'|'+[...r.stops].join(' ');
   if(paths.get(r)?.key===key)return paths.get(r).S;
   const at=new Map(),runs=[];
@@ -1205,7 +1355,7 @@ function show(){
   const T=r.width/100,o=rim(r),side=Math.max(.4,T*.7+o*1.4),top=r.shape==='tab'?T/2+Math.max(.3,T*.6)+Math.max(o,.05):side;
   onto($('sample'),Math.min(36,$('sample').clientHeight/(top+side+1.6)),(c,w,h)=>{
     const m=w/2,mid=(h+top-side)/2,t=mid-.7,b=mid+.7;
-const p=shape([{pts:[[.6,t],[m-.7,t],[m+.7,b],[w-.6,b]]}]);
+const z=[[.6,t],[m-.7,t],[m+.7,b],[w-.6,b]],p=shape([{pts:even?soften(z):z}]);
     drawLine(c,p,r);
     drawStop(c,1.4,t,0,r,'cut');drawStop(c,m,mid,Math.PI/4,r,'cut',follows(r));drawStop(c,w-1.4,b,0,r,'cut');
   });
@@ -1421,10 +1571,11 @@ function apartBy(a,b){ // largest gap along any side of either box
 const corners=b=>[[1,1],[1,-1],[-1,1],[-1,-1]].map(([i,j])=>{const x=i*b.w/2,y=j*b.h/2,c=Math.cos(b.rot),s=Math.sin(b.rot);return[b.cx+x*c-y*s,b.cy+x*s+y*c]});
 const onMap=b=>corners(b).every(([x,y])=>x>=0&&y>=0&&x<=W&&y<=H);
 function obstacles(){
+  layLines();
   const out=[],mid=k=>at(k).map(v=>v+.5);
   for(const r of[...routes,...hubs]){
     const hub=isHub(r),thick=(hub?r.width:r.width+rim(r)*100)/200;
-    if(r.track.size)for(const{pts,loop}of pathOf(r).runs)pts.forEach((q,i)=>{const v=pts[i-1]||(loop?pts[pts.length-1]:null);if(v)out.push({a:v,b:q,r:thick,of:r})});
+    if(r.track.size)for(const{pts,loop}of(laid.get(r)?.rough||pathOf(r).runs))pts.forEach((q,i)=>{const v=pts[i-1]||(loop?pts[pts.length-1]:null);if(v)out.push({a:v,b:q,r:thick,of:r})});
     for(const k of r.dots)out.push({a:mid(k),b:mid(k),r:thick});
   }
   const hubAt=new Map();for(const h of hubs)for(const c of neighbors(h).keys())if(!hubAt.has(c))hubAt.set(c,h);
@@ -1831,9 +1982,10 @@ function cleanRoute(r,i){
     track:set(r.track,/^\d+,\d+,[0-3]$/),dots:set(r.dots,/^\d+,\d+$/),stops:set(r.stops,/^\d+,\d+$/)};
 }
 function usable(s){return!!s&&[s.W,s.H].every(v=>Number.isInteger(v)&&v>=10&&v<=300)&&typeof s.cells==='string'&&s.cells.length===s.W*s.H}
+function setEven(v){even=v;$('even').checked=v;laid=new Map();laidFor=[]}
 function take(s){
   mapId=typeof s.mapId==='string'?s.mapId:null;mapName=typeof s.mapName==='string'?s.mapName.slice(0,80):'';
-  W=s.W;H=s.H;cells=Uint8Array.from(s.cells,c=>c==='1'?1:c==='2'?2:0);
+  W=s.W;H=s.H;setEven('even'in s?!!s.even:!s.routes?.length);cells=Uint8Array.from(s.cells,c=>c==='1'?1:c==='2'?2:0);
   for(const k in colors)colors[k]=HEX.test(s.colors?.[k])?s.colors[k]:DEFAULTS[k];
   routes=(Array.isArray(s.routes)?s.routes:[]).filter(r=>r&&typeof r==='object').map(cleanRoute);
   const ids=new Set();for(const r of routes){while(ids.has(r.id))r.id+='x';ids.add(r.id);trim(r)}
@@ -1889,7 +2041,7 @@ function start(data){
   if(usable(s))take(s);
   $('guide').checked=!!s?.guide;setBrush(s?.brush,s?.big);
   mapId??=newId();mapName||='My map';
-  present();go(s?.tab in TABS?s.tab:'map');layout();loaded=true;store();appStart();
+  $('even').checked=even;present();go(s?.tab in TABS?s.tab:'map');layout();loaded=true;store();appStart();
 }
 
 /* ---------- files ---------- */

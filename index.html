@@ -813,7 +813,7 @@ $('ok').onclick=()=>{$('picker').close();changed()};
 $('picker').onkeydown=e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT'){e.preventDefault();$('ok').click()}};
 
 /* ---------- route drawing (units are map cells) ---------- */
-const STYLES=[['solid','Solid'],['dashed','Dashed'],['dotted','Dotted'],['bars','Crosswalk'],['double','Double'],['dashdot','Dash-dot']];
+const STYLES=[['solid','Solid'],['dashed','Dashed'],['dotted','Dotted'],['bars','Crosswalk'],['double','Double'],['dashdot','Dash-dot'],['zebra','Zebra']];
 const SHAPES=[['small','Small dot'],['large','Large dot'],['square','Square'],['diamond','Diamond'],['tab','Tab']];
 const BLACK='#111111',WHITE='#ffffff';
 const over=c=>{const[r,g,b]=unhex(c).map(v=>(v/255)**2.2);return .2126*r+.7152*g+.0722*b>.36?BLACK:WHITE};
@@ -856,9 +856,16 @@ function drawLine(c,S,r,bare){
     for(const run of S.runs){const n=Math.max(1,Math.round(run.len/(w*1.5)));line(c,trace2(new Path2D(),run),w,r.color,[0,run.len/n-1e-4],'round')}
   }else{
     // the pattern is stretched a little so every run starts and ends on a full dash, then trimmed to the rounded ends
-    const D={dashed:[1.5,.7],bars:[.2,.2],dashdot:[1.5,.45,.4,.45]}[r.style].map(v=>v*u),per=D.reduce((a,b)=>a+b),round=S.cap==='round',more=round?w/2:0;
+    const D=({dashed:[1.5,.7],bars:[.2,.2],dashdot:[1.5,.45,.4,.45]}[r.style]||[]).map(v=>v*u),per=D.reduce((a,b)=>a+b,0),round=S.cap==='round',more=round?w/2:0;
     scratch.width=c.canvas.width;scratch.height=c.canvas.height;sc.setTransform(m);
-    for(const run of S.runs){
+    if(r.style==='zebra')for(const run of S.runs){
+      // equal stripes, stretched to fit: an odd number so both ends get the first color, or an even number around a loop
+      const L=run.len+(run.loop?0:2*more),n=run.loop?2*Math.max(1,Math.round(L/(3.6*u))):2*Math.max(0,Math.round((L/(1.8*u)-1)/2))+1,d=L/n,path=trace2(new Path2D(),run,more);
+      const e=Math.min(px,d/4); // the first color runs a pixel under the second, so no background shows between them
+      sc.lineDashOffset=e;line(sc,path,w,r.color,[d+2*e,d-2*e],'butt');
+      if(n>1){sc.lineDashOffset=d;line(sc,path,w,r.color2,[d,d],'butt')}
+      sc.lineDashOffset=0;
+    }else for(const run of S.runs){
       const L=run.len+(run.loop?0:2*more),k=run.loop?L/(Math.max(1,Math.round(L/per))*per):L/(Math.max(0,Math.round((L-D[0])/per))*per+D[0]);
       line(sc,trace2(new Path2D(),run,more),w,r.color,D.map(v=>v*k),'butt');
     }
@@ -1269,13 +1276,14 @@ function onto(canvas,cellPx,draw){
 }
 
 /* ---------- routes tab ---------- */
-const fresh=n=>({id:Date.now().toString(36)+n,name:'Route '+n,color:'#e1251b',style:'solid',width:50,outline:false,outlineColor:BLACK,outlineWidth:12,shape:'small',match:false,ink:BLACK,text:'',track:new Set(),dots:new Set(),stops:new Set(),z:n,slant:false,follow:null});
+const fresh=n=>({id:Date.now().toString(36)+n,name:'Route '+n,color:'#e1251b',color2:BLACK,style:'solid',width:50,outline:false,outlineColor:BLACK,outlineWidth:12,shape:'small',match:false,ink:BLACK,text:'',track:new Set(),dots:new Set(),stops:new Set(),z:n,slant:false,follow:null});
 const current=()=>routes.find(r=>r.id===open);
 const buttons=(list,key)=>list.map(([v,n])=>`<button data-k="${key}" data-v="${v}"><canvas></canvas>${n}</button>`).join('');
 const EDITOR=`<label>Name<input id="r-name" type="text" maxlength="60" autocomplete="off"></label>
 <canvas id="sample" role="img" aria-label="Sample of this route"></canvas>
 <section aria-label="Line"><h3>Line</h3>
   <button class="hue" id="r-color"><i></i>Color</button>
+  <button class="hue" id="r-color2"><i></i>Second color</button>
   <div class="opts">${buttons(STYLES,'style')}</div>
   <label>Thickness<output id="o-width"></output><input id="r-width" type="range" min="12.5" max="100" step="12.5"></label>
 </section>
@@ -1353,13 +1361,14 @@ for(const b of document.querySelectorAll('[data-m]'))b.onclick=()=>pick(tool===b
 twice($('clear-stops'),'Clear stations?',()=>{for(const r of routes)r.stops.clear();pruneNames();redraw();keep()});
 twice($('clear-all'),'Clear everything?',()=>{for(const r of[...routes,...hubs]){r.track.clear();r.dots.clear();settle(r)}pruneNames()});
 $('d-guide').onchange=e=>{$('guide').checked=e.target.checked;keep()};
-function title(box,r){box.querySelector('span').textContent=r.name.trim()||'Unnamed route';box.querySelector('i').style.background=r.color}
+function title(box,r){box.querySelector('span').textContent=r.name.trim()||'Unnamed route';box.querySelector('i').style.background=r.style==='zebra'?`linear-gradient(135deg,${r.color} 50%,${r.color2} 50%)`:r.color}
 function wire(r){
   const box=$('sample').closest('.route'),set=(k,v)=>{r[k]=v;show();redraw();keep()};
   for(const k of['name','text']){$('r-'+k).value=r[k];$('r-'+k).oninput=e=>set(k,k==='text'?[...e.target.value].slice(0,3).join(''):e.target.value)}
   for(const k of['width','outlineWidth']){$('r-'+k).value=r[k];$('r-'+k).oninput=e=>set(k,+e.target.value)}
   for(const k of['outline','match']){$('r-'+k).checked=r[k];$('r-'+k).onchange=e=>set(k,e.target.checked)}
   $('r-color').onclick=()=>openPicker('Line color',r.color,c=>set('color',c));
+  $('r-color2').onclick=()=>openPicker('Second color',r.color2,c=>set('color2',c));
   $('r-outlineColor').onclick=()=>openPicker('Outline color',r.outlineColor,c=>set('outlineColor',c));
   for(const b of box.querySelectorAll('[data-k]'))b.onclick=()=>{if(b.dataset.k==='shape'&&b.dataset.v!==r.shape)r.follow=null;set(b.dataset.k,b.dataset.v)};
   $('r-follow').onchange=e=>set('follow',e.target.checked);
@@ -1372,7 +1381,7 @@ function show(){
   $('o-width').textContent=r.width+'%';$('o-outlineWidth').textContent=r.outlineWidth+'%';
   $('out').hidden=!r.outline;$('inks').hidden=r.match;
   $('r-followrow').hidden=r.shape!=='square'&&r.shape!=='diamond';$('r-follow').checked=follows(r);
-  $('r-color').firstChild.style.background=r.color;$('r-outlineColor').firstChild.style.background=r.outlineColor;
+  $('r-color').firstChild.style.background=r.color;$('r-color2').firstChild.style.background=r.color2;$('r-color2').hidden=r.style!=='zebra';$('r-outlineColor').firstChild.style.background=r.outlineColor;
   $('sample').style.background=colors.base;
   for(const b of box.querySelectorAll('[data-k]')){
     const k=b.dataset.k,v=b.dataset.v;b.setAttribute('aria-pressed',r[k]===v);
@@ -2002,7 +2011,7 @@ function cleanRoute(r,i){
   const f=fresh(i+1),num=(v,lo,hi,d)=>typeof v==='number'&&v>=lo&&v<=hi?v:d,one=(v,list,d)=>list.includes(v)?v:d;
   const set=(v,re)=>new Set((Array.isArray(v)?v:[]).filter(k=>typeof k==='string'&&re.test(k)));
   return{id:typeof r.id==='string'?r.id:f.id,name:typeof r.name==='string'?r.name.slice(0,60):f.name,
-    color:HEX.test(r.color)?r.color:f.color,outlineColor:HEX.test(r.outlineColor)?r.outlineColor:f.outlineColor,
+    color:HEX.test(r.color)?r.color:f.color,color2:HEX.test(r.color2)?r.color2:f.color2,outlineColor:HEX.test(r.outlineColor)?r.outlineColor:f.outlineColor,
     style:one(r.style,STYLES.map(x=>x[0]),f.style),shape:one(r.shape,SHAPES.map(x=>x[0]),f.shape),ink:one(r.ink,[BLACK,WHITE],f.ink),
     width:num(r.width,12.5,100,f.width),outlineWidth:num(r.outlineWidth,4,30,f.outlineWidth),outline:!!r.outline,match:!!r.match,slant:!!r.slant,
     follow:typeof r.follow==='boolean'?r.follow:'follow'in r||!['square','diamond'].includes(r.shape)?null:false, // older maps keep the look they had

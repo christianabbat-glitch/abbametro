@@ -841,9 +841,15 @@ function drawLine(c,S,r){
   c.restore();
 }
 const stopSize=r=>{const T=r.width/100;return{small:Math.max(.36,T*.7),large:Math.max(.7,T*1.25),square:Math.max(.55,T),diamond:Math.max(.75,T*1.35),tab:0}[r.shape]};
-// A matching stop that would otherwise vanish into its line gets a gap around it: the width of the opening, or 0.
-// Where the route has an outline, that goes around the stop instead.
-const gapOf=r=>{const T=r.width/100,d=stopSize(r);return r.match&&r.shape!=='tab'&&(T===1||d<=T)&&(!r.outline||r.outlineColor===r.color)?d:0};
+// From half a cell up, a matching stop would melt into its own line, so it stands a little wider than the line with a
+// see-through gap around it. This is how wide the stop is then; at full width it stays inside its cell.
+const besideGap=r=>{const T=r.width/100;return T<.5?0:{large:Math.max(.7,Math.min(1,T*1.16)),square:T===1?.8:Math.max(.62,Math.min(.94,T*1.13)),diamond:T===1?.972:Math.max(.86,Math.min(1,T*1.28))}[r.shape]||0};
+const slim=r=>r.shape==='diamond'?.72:.8; // the stop's share of its opening, the rest is the gap
+// The width of the opening, or 0 for none. Where the route has an outline, that goes around the stop instead.
+const gapOf=r=>{
+  if(!r.match||r.shape==='tab'||r.outline&&r.outlineColor!==r.color)return 0;
+  const T=r.width/100,d=stopSize(r);return besideGap(r)/slim(r)||(r.shape==='small'&&d<=T?d:0);
+};
 function blot(c,k,x,y,s){
   if(k==='square')c.rect(x-s/2,y-s/2,s,s);
   else if(k==='diamond'){c.moveTo(x,y-s/2);c.lineTo(x+s/2,y);c.lineTo(x,y+s/2);c.lineTo(x-s/2,y);c.closePath()}
@@ -853,8 +859,8 @@ function blot(c,k,x,y,s){
 // except with gap 'cut', which opens it here, and 'show', which paints it for a stop that isn't placed yet.
 function drawStop(c,x,y,angle,r,gap){
   const T=r.width/100,k=r.shape;
-  let d=stopSize(r);
-  let ring=r.match?(k!=='tab'&&(T===1||d<=T)?WHITE:null):r.ink===BLACK?WHITE:BLACK;
+  let d=gapOf(r)||stopSize(r);
+  let ring=r.match?(gapOf(r)||k!=='tab'&&(T===1||d<=T)?WHITE:null):r.ink===BLACK?WHITE:BLACK;
   const fill=r.match?r.color:r.ink,edge=k==='diamond'?1.4:1;let b=ring?Math.max(.045,d*.1):0;
   // a matching stop carries the route's outline around it, unless that is the line's own color and would hide it
   if(r.match&&r.outline&&(r.outlineColor!==r.color||!ring)){ring=r.outlineColor;b=rim(r);d+=2*b*edge}
@@ -1330,7 +1336,7 @@ const LIKE=[0,.42,.12,.45,.05,.44,.1,.4];                           // slight ta
 const GAP=.22;
 const at=k=>k.split(',').map(Number);
 function marker(r){ // how far a station reaches from its center, and its tab if it has one
-  const T=r.width/100,o=rim(r),d={small:Math.max(.36,T*.7),large:Math.max(.7,T*1.25),square:Math.max(.55,T),diamond:Math.max(.75,T*1.35),tab:0}[r.shape];
+  const T=r.width/100,o=rim(r),d=gapOf(r)&&besideGap(r)||stopSize(r);
   return{R:Math.max(d/2+(r.match&&r.outline?o:0),T/2+o/2),dot:d/2,tab:r.shape==='tab'?T/2+Math.max(.3,T*.6):0};
 }
 // stations gathered into the groups that share a name

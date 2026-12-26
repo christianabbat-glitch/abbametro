@@ -64,6 +64,8 @@ dialog::backdrop{background:transparent}
 #exporter p{margin:8px 0 14px;font-size:14px;color:var(--soft)}#exporter #e-say:empty{display:none}#exporter #e-say{color:var(--ink)}
 #e-go{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}#e-go button{min-height:48px;border:1px solid var(--line);border-radius:4px;background:var(--page);font-size:16px;font-weight:600}
 #e-go #e-photo{grid-column:1/-1;background:var(--ink);color:var(--page);border-color:var(--ink)}#e-go button:disabled{opacity:.4;cursor:default}#e-close{width:100%}
+#p-line{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:44px;margin:0 0 12px;border:1px solid var(--line);border-radius:4px;background:var(--page);font-weight:600}#p-line[hidden]{display:none}#p-line i{width:20px;height:20px;border-radius:3px;border:1px solid #888}#p-line[aria-pressed=true]{outline:3px solid var(--ink);outline-offset:-2px}
+.hue small{margin-left:auto;font-weight:400}
 dialog h2{margin:0 0 12px;font-size:18px;line-height:1.2}
 #sv{position:relative;height:160px;border-radius:4px;touch-action:none;cursor:crosshair}
 #dot{position:absolute;width:18px;height:18px;margin:-9px;border:3px solid #fff;border-radius:50%;box-shadow:0 0 0 1px #000;pointer-events:none}
@@ -88,6 +90,7 @@ dialog h2{margin:0 0 12px;font-size:18px;line-height:1.2}
 .edit canvas{display:block;width:100%}
 #sample,#t-sample{height:128px;border:1px solid var(--line);border-radius:4px}
 .edit section{border:0;border-top:1px solid var(--line);margin:0;padding:12px 0 0;display:grid;gap:10px}
+.edit h4{margin:4px 0 -2px;font-size:15px;font-weight:600}
 .edit h3{margin:0;font-size:16px;font-weight:700}
 .opts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .opts.two{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -316,6 +319,7 @@ details[open]>summary::after{transform:rotate(225deg);margin-top:4px}
 </dialog>
 <dialog id="picker" aria-labelledby="ptitle">
   <h2 id="ptitle">Color</h2>
+  <button id="p-line" aria-pressed="false"><i></i>Match line color</button>
   <div id="sv"><div id="dot"></div></div>
   <input id="hue" type="range" min="0" max="360" step="1" aria-label="Hue">
   <label>Set by<select id="format"><option>RGB<option>Hex<option>HSL<option>HSV<option>CMYK</select></label>
@@ -404,9 +408,9 @@ const layer=document.createElement('canvas'),lay=layer.getContext('2d');
 function redraw(){if(!queued){queued=true;requestAnimationFrame(draw)}}
 let covered=new Set(); // stations a transfer paints over, which need no hole
 const holesIn=r=>{
-  const own=gapOf(r)?[...r.stops].filter(c=>!covered.has(c)).map(c=>c.split(',').map(v=>+v+.5)):[];
+  const own=openOf(r)?[...r.stops].filter(c=>!covered.has(c)).map(c=>c.split(',').map(v=>+v+.5)):[];
   // side by side on a diagonal, a big station's gap reaches into the next line too
-  if(even&&laid.get(r))for(const[c,o]of laid.get(r).mates)if(gapOf(o)&&!covered.has(c)&&!r.stops.has(c))own.push([...c.split(',').map(v=>+v+.5),o]);
+  if(even&&laid.get(r))for(const[c,o]of laid.get(r).mates)if(openOf(o)&&!covered.has(c)&&!r.stops.has(c))own.push([...c.split(',').map(v=>+v+.5),o]);
   return own;
 };
 const inner=document.createElement('canvas'),inn=inner.getContext('2d');
@@ -416,7 +420,7 @@ function drawShaved(S,r,off,m){
   if(!o){drawLine(lay,S,r);cut(lay,off);return}
   const{width:w,height:h}=layer,put=()=>{lay.save();lay.setTransform(1,0,0,1,0,0);lay.drawImage(inner,0,0);lay.restore()},fresh=()=>{inner.width=w;inner.height=h;inn.setTransform(m)},edge=shaved(r,(T-o)/2);
   const solid=(x,width,color)=>{x.save();x.lineCap=x.lineJoin='round';x.lineWidth=width;x.strokeStyle=color;x.stroke(S.all);x.restore()};
-  solid(lay,T+o,r.outlineColor);cut(lay,off);
+  solid(lay,T+o,tint(r,r.outlineColor));cut(lay,off);
   if(r.style!=='solid'){fresh();solid(inn,Math.max((T-o)*.5,T-o-2/Math.hypot(m.a,m.b)),'#000');cut(inn,edge);lay.save();lay.globalCompositeOperation='destination-out';put();lay.restore()}
   fresh();drawLine(inn,S,r,true);cut(inn,edge);put();
 }
@@ -436,7 +440,7 @@ function putLine(c,S,r,only){
   }
   if(holes.length){ // cut the line open around its stations, so whatever is beneath shows
     lay.save();lay.globalCompositeOperation='destination-out';lay.fillStyle='#000';
-    for(const[x,y,o=r]of holes){lay.beginPath();blot(lay,o.shape,x,y,gapOf(o),tilted(o,x-.5,y-.5));lay.fill()}
+    for(const[x,y,o=r]of holes){lay.beginPath();blot(lay,o.shape,x,y,openOf(o),tilted(o,x-.5,y-.5));lay.fill()}
     lay.restore();
   }
   c.save();c.setTransform(1,0,0,1,0,0);c.drawImage(layer,0,0);c.restore();
@@ -802,10 +806,14 @@ $('hue').oninput=()=>apply([+$('hue').value,cur[1],cur[2]]);
 const drag=e=>{const r=$('sv').getBoundingClientRect();apply([cur[0],clamp((e.clientX-r.left)/r.width,1),1-clamp((e.clientY-r.top)/r.height,1)])};
 $('sv').onpointerdown=e=>{e.preventDefault();$('sv').setPointerCapture(e.pointerId);drag(e)};
 $('sv').onpointermove=e=>{if($('sv').hasPointerCapture(e.pointerId))drag(e)};
-function openPicker(title,color,setter){
-  put=setter;before=color;$('ptitle').textContent=title;
-  $('picker').showModal();cur=toHsv(unhex(before));buildFields();apply(cur);
+// line is the swatch for "Match line color", given only for colors that sit on a line; the setter then gets 'line'
+function openPicker(title,color,setter,line){
+  const same=color==='line';before=color;$('ptitle').textContent=title;$('p-line').hidden=!line;$('p-line').setAttribute('aria-pressed',same);
+  $('p-line').firstChild.style.background=line||'';
+  put=()=>{};$('picker').showModal();cur=toHsv(unhex(same?HEX.test(line)?line:BLACK:color));buildFields();apply(cur);
+  put=v=>{$('p-line').setAttribute('aria-pressed',v==='line');setter(v)};
 }
+$('p-line').onclick=()=>{put('line');$('picker').close();changed()};
 function cancel(){put(before);$('picker').close()}
 $('cancel').onclick=cancel;
 $('picker').addEventListener('cancel',e=>{e.preventDefault();cancel()});
@@ -836,6 +844,7 @@ function shape(runs,cap='round'){
   }
   return{runs,all,cap};
 }
+const tint=(r,v)=>v==='line'?r.color:v; // a color that can follow the line's own
 const rim=r=>r.outline?r.width*r.outlineWidth/1e4:0; // outline thickness in cells
 const scratch=document.createElement('canvas'),sc=scratch.getContext('2d');
 // Needs a see-through layer of its own unless the line is solid, so gaps show whatever is behind it.
@@ -846,7 +855,7 @@ function drawLine(c,S,r,bare){
   const cut=(width,cap)=>{c.globalCompositeOperation='destination-out';line(c,S.all,width,'#000',[],cap);c.globalCompositeOperation='source-over'};
   c.save();
   if(r.outline&&!bare){
-    line(c,S.all,T+o,r.outlineColor);
+    line(c,S.all,T+o,tint(r,r.outlineColor));
     // leave the outline a pixel wider inside, so the line overlaps it and no background shows at the join
     if(r.style!=='solid')cut(Math.max(w*.5,w-2*px));
   }
@@ -879,11 +888,22 @@ const stopSize=r=>{const T=r.width/100;return{small:Math.max(.36,T*.7),large:Mat
 // see-through gap around it. This is how wide the stop is then; at full width it stays inside its cell.
 const besideGap=r=>{const T=r.width/100;return T<.5?0:{large:Math.max(.7,Math.min(1,T*1.16)),square:T===1?.8:Math.max(.62,Math.min(.94,T*1.13)),diamond:T===1?.972:Math.max(.86,Math.min(1,T*1.28))}[r.shape]||0};
 const slim=r=>r.shape==='diamond'?.72:.8; // the stop's share of its opening, the rest is the gap
-// The width of the opening, or 0 for none. Where the route has an outline, that goes around the stop instead.
+// The width of the opening, or 0 for none. It is only for a stop that is all in the line's color, with nothing to set it apart.
 const gapOf=r=>{
-  if(!r.match||r.shape==='tab'||r.outline&&r.outlineColor!==r.color)return 0;
+  if(r.inside!=='line'||r.shape==='tab'||r.ring&&tint(r,r.ringColor)!==r.color)return 0;
   const T=r.width/100,d=stopSize(r);return besideGap(r)/slim(r)||(r.shape==='small'&&d<=T?d:0);
 };
+// A stop has an inside (the line's color, see-through, or a color of its own) and an outline, set apart from the line's.
+// The outline takes its share out of the stop, so the stop stays the same size; ringOut is for maps from before
+// that, where a stop in the line's color wore the line's outline around it.
+const slope=r=>r.shape==='diamond'?1.4:1;
+const edging=r=>{ // never so thick that the inside closes up
+  if(!r.ring||gapOf(r))return 0;
+  const d=stopSize(r),b=r.ringWidth/100*Math.max(.45,d);return r.ringOut||r.shape==='tab'?b:Math.min(b,.3*d/slope(r));
+};
+const outer=r=>gapOf(r)||stopSize(r)+(r.ringOut?2*edging(r)*slope(r):0);
+// what is cut out of the line at a stop: the gap around it, or its see-through inside
+const openOf=r=>gapOf(r)||(r.inside==='open'&&r.shape!=='tab'?outer(r)-2*edging(r)*slope(r):0);
 // Whether squares and diamonds turn to follow a diagonal line. Until it's picked by hand, squares do and diamonds,
 // which already fit a diagonal, don't.
 const follows=r=>r.shape==='square'?r.follow!==false:r.shape==='diamond'&&r.follow===true;
@@ -906,26 +926,25 @@ function blot(c,k,x,y,s,turn){
 // except with gap 'cut', which opens it here, and 'show', which paints it for a stop that isn't placed yet.
 function drawStop(c,x,y,angle,r,gap,turn){
   const T=r.width/100,k=r.shape;
-  let d=gapOf(r)||stopSize(r);
-  let ring=r.match?(gapOf(r)||k!=='tab'&&(T===1||d<=T)?WHITE:null):r.ink===BLACK?WHITE:BLACK;
-  const fill=r.match?r.color:r.ink,edge=k==='diamond'?1.4:1;let b=ring?Math.max(.045,d*.1):0;
-  // a matching stop carries the route's outline around it, unless that is the line's own color and would hide it
-  if(r.match&&r.outline&&(r.outlineColor!==r.color||!ring)){ring=r.outlineColor;b=rim(r);d+=2*b*edge}
+  const beside=gapOf(r),d=outer(r),b=beside?Math.max(.045,d*.1):edging(r),ring=!beside&&b?tint(r,r.ringColor):null,edge=slope(r),hollow=r.inside==='open',hole=openOf(r);
+  const fill=r.inside==='color'?r.ink:r.color;
   c.save();c.translate(x,y);
   if(k==='tab'){
     const len=Math.max(.3,T*.6),wide=Math.max(.24,T*.55),in0=T/2-rim(r)/2-.01;
     c.save();c.rotate(angle);
-    if(ring){c.fillStyle=ring;c.fillRect(-wide/2-b,-in0,wide+2*b,-(T/2-in0+len+b))}
+    if(ring&&!hollow){c.fillStyle=ring;c.fillRect(-wide/2-b,-in0,wide+2*b,-(T/2-in0+len+b))}
+    else if(ring){c.fillStyle=ring;c.beginPath();c.rect(-wide/2-b,-in0,wide+2*b,-(T/2-in0+len+b));c.rect(-wide/2,-in0,wide,-(T/2-in0+len));c.fill('evenodd')}
     const root=in0-Math.min(.05,T*.12); // reach a little into the line so no seam shows
-    c.fillStyle=fill;c.fillRect(-wide/2,-root,wide,-(T/2-root+len));
+    c.fillStyle=fill;if(!hollow)c.fillRect(-wide/2,-root,wide,-(T/2-root+len));
     c.restore();
   }else{
     const shape=s=>{c.beginPath();blot(c,k,0,0,s,turn);c.fill()};
-    if(gapOf(r)){
-      if(gap==='show'){c.fillStyle=colors.base;shape(d)}
-      else if(gap==='cut'){c.globalCompositeOperation='destination-out';c.fillStyle='#000';shape(d);c.globalCompositeOperation='source-over'}
-    }else if(ring){c.fillStyle=ring;shape(d)}
-    c.fillStyle=fill;shape(d-2*b*edge);
+    if(hole){
+      if(gap==='show'){c.fillStyle=colors.base;shape(hole)}
+      else if(gap==='cut'){c.globalCompositeOperation='destination-out';c.fillStyle='#000';shape(hole);c.globalCompositeOperation='source-over'}
+    }
+    if(ring){c.fillStyle=ring;c.beginPath();blot(c,k,0,0,d,turn);if(hollow)blot(c,k,0,0,hole,turn);c.fill('evenodd')}
+    if(!hollow){c.fillStyle=fill;shape(d-2*b*edge)}
   }
   const text=r.text.trim();
   if(text){
@@ -939,7 +958,7 @@ function drawStop(c,x,y,angle,r,gap,turn){
       const len=z*(w*cs+h*sn)+.16;
       c.save();c.rotate(angle);c.fillStyle=r.color;c.fillRect(-len/2,-band/2-.01,len,band+.02);c.restore();
     }
-    c.scale(z,z);c.fillStyle=over(k==='tab'?r.color:fill);c.fillText(text,(L-R)/2,h/2);
+    c.scale(z,z);c.fillStyle=r.textColor!=='auto'?tint(r,r.textColor):k==='tab'?over(r.color):hollow?r.color:over(fill);c.fillText(text,(L-R)/2,h/2);
   }
   c.restore();
 }
@@ -988,9 +1007,9 @@ function placeStop(p){
 function disc(c,x,y,r){
   const R=r.width/200,dot=(q,f)=>{c.fillStyle=f;c.beginPath();c.arc(x,y,q,0,7);c.fill()};
   c.save();
-  const open=gapOf(r),k=Math.floor(x)+','+Math.floor(y);
+  const open=openOf(r),k=Math.floor(x)+','+Math.floor(y);
   if(open&&r.stops.has(k)&&!covered.has(k)){c.beginPath();c.rect(x-2,y-2,4,4);blot(c,r.shape,x,y,open,tilted(r,x-.5,y-.5));c.clip('evenodd')}
-  if(r.outline)dot(R+rim(r)/2,r.outlineColor);
+  if(r.outline)dot(R+rim(r)/2,tint(r,r.outlineColor));
   dot(R-rim(r)/2,r.color);
   c.restore();
 }
@@ -1112,7 +1131,7 @@ function beside(pts,radii,side,flat,slope,more,xs,sign){
 const area2=(a,b)=>{const p=new Path2D();[...a,...[...b].reverse()].forEach((q,i)=>p[i?'lineTo':'moveTo'](...q));p.closePath();return p};
 function layLines(){
   if(!even)return;
-  const raw=routes.map(rawOf),key=[...raw,routes.map(r=>[r.width,r.outline,r.outlineWidth,r.z,r.shape,r.match]).join()];
+  const raw=routes.map(rawOf),key=[...raw,routes.map(r=>[r.width,r.outline,r.outlineWidth,r.z,r.shape]).join()];
   if(key.length===laidFor.length&&key.every((v,i)=>v===laidFor[i]))return;
   laidFor=key;laid=new Map();
   const runs=[],corners=new Map(),cellOf=q=>[Math.floor(q[0]),Math.floor(q[1])];
@@ -1276,7 +1295,7 @@ function onto(canvas,cellPx,draw){
 }
 
 /* ---------- routes tab ---------- */
-const fresh=n=>({id:Date.now().toString(36)+n,name:'Route '+n,color:'#e1251b',color2:BLACK,style:'solid',width:50,outline:false,outlineColor:BLACK,outlineWidth:12,shape:'small',match:false,ink:BLACK,text:'',track:new Set(),dots:new Set(),stops:new Set(),z:n,slant:false,follow:null});
+const fresh=n=>({id:Date.now().toString(36)+n,name:'Route '+n,color:'#e1251b',color2:BLACK,style:'solid',width:50,outline:false,outlineColor:BLACK,outlineWidth:12,shape:'small',inside:'color',ink:BLACK,ring:true,ringColor:WHITE,ringWidth:10,ringOut:false,text:'',textColor:'auto',track:new Set(),dots:new Set(),stops:new Set(),z:n,slant:false,follow:null});
 const current=()=>routes.find(r=>r.id===open);
 const buttons=(list,key)=>list.map(([v,n])=>`<button data-k="${key}" data-v="${v}"><canvas></canvas>${n}</button>`).join('');
 const EDITOR=`<label>Name<input id="r-name" type="text" maxlength="60" autocomplete="off"></label>
@@ -1289,18 +1308,25 @@ const EDITOR=`<label>Name<input id="r-name" type="text" maxlength="60" autocompl
 </section>
 <section aria-label="Outline"><h3>Outline</h3>
   <label class="check"><input id="r-outline" type="checkbox">Show outline</label>
-  <div id="out" class="edit" style="padding:0"><button class="hue" id="r-outlineColor"><i></i>Color</button>
+  <div id="out" class="edit" style="padding:0"><button class="hue" id="r-outlineColor"></button>
   <label>Thickness, as a share of the line<output id="o-outlineWidth"></output><input id="r-outlineWidth" type="range" min="4" max="30" step="2"></label></div>
 </section>
 <section aria-label="Stations"><h3>Stations</h3>
   <div class="opts">${buttons(SHAPES,'shape')}</div>
-  <label class="check"><input id="r-match" type="checkbox">Match line color</label>
   <label class="check" id="r-followrow"><input id="r-follow" type="checkbox">Follow the line</label>
-  <div class="pair" id="inks"><button data-k="ink" data-v="${BLACK}">Black</button><button data-k="ink" data-v="${WHITE}">White</button></div>
+  <h4>Inside</h4>
+  <div class="opts" role="group" aria-label="Inside of the stations"><button data-k="inside" data-v="line">Line color</button><button data-k="inside" data-v="open">See-through</button><button data-k="inside" data-v="color">Other color</button></div>
+  <button class="hue" id="r-ink"></button>
+  <h4>Outline</h4>
+  <label class="check"><input id="r-ring" type="checkbox">Show outline</label>
+  <div id="ringed" class="edit" style="padding:0"><button class="hue" id="r-ringColor"></button>
+  <label>Thickness, as a share of the station<output id="o-ringWidth"></output><input id="r-ringWidth" type="range" min="4" max="30" step="1"></label></div>
 </section>
 <section aria-label="Overlay"><h3>Overlay</h3>
   <label>Text on every stop<input id="r-text" type="text" maxlength="3" autocomplete="off" spellcheck="false"></label>
   <small>Up to 3 characters. Shrinks to fit the stop.</small>
+  <div class="pair" role="group" aria-label="Text color"><button id="r-textauto">Automatic color</button><button id="r-textpick">Pick a color</button></div>
+  <button class="hue" id="r-textColor"></button>
 </section>
 <button class="del" id="r-del">Delete route</button>`;
 function listRoutes(){
@@ -1362,14 +1388,19 @@ twice($('clear-stops'),'Clear stations?',()=>{for(const r of routes)r.stops.clea
 twice($('clear-all'),'Clear everything?',()=>{for(const r of[...routes,...hubs]){r.track.clear();r.dots.clear();settle(r)}pruneNames()});
 $('d-guide').onchange=e=>{$('guide').checked=e.target.checked;keep()};
 function title(box,r){box.querySelector('span').textContent=r.name.trim()||'Unnamed route';box.querySelector('i').style.background=r.style==='zebra'?`linear-gradient(135deg,${r.color} 50%,${r.color2} 50%)`:r.color}
+// a color button, saying so when it follows the line
+function face(b,name,v,line){b.innerHTML=`<i></i>${name}`+(v==='line'?'<small>Matches line</small>':'');b.firstChild.style.background=v==='line'?line:v}
+const textNow=r=>r.shape==='tab'?over(r.color):r.inside==='open'?'line':over(r.inside==='line'?r.color:r.ink);
 function wire(r){
   const box=$('sample').closest('.route'),set=(k,v)=>{r[k]=v;show();redraw();keep()};
   for(const k of['name','text']){$('r-'+k).value=r[k];$('r-'+k).oninput=e=>set(k,k==='text'?[...e.target.value].slice(0,3).join(''):e.target.value)}
-  for(const k of['width','outlineWidth']){$('r-'+k).value=r[k];$('r-'+k).oninput=e=>set(k,+e.target.value)}
-  for(const k of['outline','match']){$('r-'+k).checked=r[k];$('r-'+k).onchange=e=>set(k,e.target.checked)}
+  for(const k of['width','outlineWidth','ringWidth']){$('r-'+k).value=r[k];$('r-'+k).oninput=e=>set(k,+e.target.value)}
+  for(const k of['outline','ring']){$('r-'+k).checked=r[k];$('r-'+k).onchange=e=>set(k,e.target.checked)}
   $('r-color').onclick=()=>openPicker('Line color',r.color,c=>set('color',c));
   $('r-color2').onclick=()=>openPicker('Second color',r.color2,c=>set('color2',c));
-  $('r-outlineColor').onclick=()=>openPicker('Outline color',r.outlineColor,c=>set('outlineColor',c));
+  for(const[k,n]of[['outlineColor','Outline color'],['ringColor','Outline color'],['textColor','Text color']])$('r-'+k).onclick=()=>openPicker(n,r[k],c=>set(k,c),r.color);
+  $('r-ink').onclick=()=>{const was=r.ink;openPicker('Inside color',r.ink,c=>{if(c==='line'){r.ink=was;set('inside','line')}else set('ink',c)},r.color)};
+  $('r-textauto').onclick=()=>set('textColor','auto');$('r-textpick').onclick=()=>{if(r.textColor==='auto')set('textColor',textNow(r))};
   for(const b of box.querySelectorAll('[data-k]'))b.onclick=()=>{if(b.dataset.k==='shape'&&b.dataset.v!==r.shape)r.follow=null;set(b.dataset.k,b.dataset.v)};
   $('r-follow').onchange=e=>set('follow',e.target.checked);
   twice($('r-del'),'Delete this route?',()=>{routes=routes.filter(x=>x!==r);pruneNames();open=null;listRoutes();redraw();keep();$('add').focus()});
@@ -1379,9 +1410,11 @@ function show(){
   const r=current();if(!r||!$('sample')||tab!=='routes')return;
   const box=$('sample').closest('.route');title(box,r);
   $('o-width').textContent=r.width+'%';$('o-outlineWidth').textContent=r.outlineWidth+'%';
-  $('out').hidden=!r.outline;$('inks').hidden=r.match;
+  $('out').hidden=!r.outline;$('ringed').hidden=!r.ring;$('r-ink').hidden=r.inside!=='color';$('o-ringWidth').textContent=Math.round(r.ringWidth)+'%';
+  face($('r-outlineColor'),'Color',r.outlineColor,r.color);face($('r-ringColor'),'Color',r.ringColor,r.color);face($('r-ink'),'Color',r.ink);
+  const own=r.textColor!=='auto';$('r-textauto').setAttribute('aria-pressed',!own);$('r-textpick').setAttribute('aria-pressed',own);$('r-textColor').hidden=!own;if(own)face($('r-textColor'),'Text color',r.textColor,r.color);
   $('r-followrow').hidden=r.shape!=='square'&&r.shape!=='diamond';$('r-follow').checked=follows(r);
-  $('r-color').firstChild.style.background=r.color;$('r-color2').firstChild.style.background=r.color2;$('r-color2').hidden=r.style!=='zebra';$('r-outlineColor').firstChild.style.background=r.outlineColor;
+  $('r-color').firstChild.style.background=r.color;$('r-color2').firstChild.style.background=r.color2;$('r-color2').hidden=r.style!=='zebra';
   $('sample').style.background=colors.base;
   for(const b of box.querySelectorAll('[data-k]')){
     const k=b.dataset.k,v=b.dataset.v;b.setAttribute('aria-pressed',r[k]===v);
@@ -1389,7 +1422,7 @@ function show(){
     if(k==='shape')onto(b.firstChild,24,(c,w,h)=>{const q={...r,shape:v,width:37.5,outline:false,style:'solid',text:''},y=h/2+(v==='tab'?.15:0);drawLine(c,shape([{pts:[[.4,y],[w-.4,y]]}]),q);drawStop(c,w/2,y,0,q,'cut')});
   }
   // shrink the sample only when a thick line with big stations wouldn't fit
-  const T=r.width/100,o=rim(r),side=Math.max(.4,T*.7+o*1.4),top=r.shape==='tab'?T/2+Math.max(.3,T*.6)+Math.max(o,.05):side;
+  const T=r.width/100,o=rim(r),e=edging(r),side=Math.max(.4,T*.7+Math.max(o,r.ringOut?e:0)*1.4),top=r.shape==='tab'?T/2+Math.max(.3,T*.6)+Math.max(o,e,.05):side;
   onto($('sample'),Math.min(36,$('sample').clientHeight/(top+side+1.6)),(c,w,h)=>{
     const m=w/2,mid=(h+top-side)/2,t=mid-.7,b=mid+.7;
 const z=[[.6,t],[m-.7,t],[m+.7,b],[w-.6,b]],p=shape([{pts:even?soften(z):z}]);
@@ -1524,7 +1557,7 @@ function showHub(){
   // two lines side by side, a gap to cross, then a third
   onto($('t-sample'),36,(c,w,t)=>{
     c.translate((w-5)/2,t/2-.5);
-    const lines=[[0,'#e1251b'],[1,'#1c5fc4'],[4,'#2a8a4a']].map(([x,color],i)=>({...fresh(i+1),x,color,shape:'large',match:true,text:''+(i+1),width:37.5}));
+    const lines=[[0,'#e1251b'],[1,'#1c5fc4'],[4,'#2a8a4a']].map(([x,color],i)=>({...fresh(i+1),x,color,shape:'large',inside:'line',ring:false,text:''+(i+1),width:37.5}));
     for(const r of lines)drawLine(c,shape([{pts:[[r.x+.5,-3],[r.x+.5,4]]}],'butt'),r);
     if(hollow)for(const r of lines)drawStop(c,r.x+.5,.5,Math.PI/2,r,'cut');
     drawHub(c,{...h,track:new Set(['0,0,0','1,0,0','2,0,0','3,0,0']),dots:new Set()},k=>lines.find(r=>r.x+',0'===k));
@@ -1549,7 +1582,7 @@ const GAP=.22;
 const at=k=>k.split(',').map(Number);
 function marker(r){ // how far a station reaches from its center, and its tab if it has one
   const T=r.width/100,o=rim(r),d=gapOf(r)&&besideGap(r)||stopSize(r);
-  return{R:Math.max(d/2+(r.match&&r.outline?o:0),T/2+o/2),dot:d/2,tab:r.shape==='tab'?T/2+Math.max(.3,T*.6):0};
+  return{R:Math.max(d/2+(r.ringOut?edging(r):0),T/2+o/2),dot:d/2,tab:r.shape==='tab'?T/2+Math.max(.3,T*.6):0};
 }
 // stations gathered into the groups that share a name
 function groupStations(){
@@ -1728,6 +1761,8 @@ function arrange(){
   }
   for(const j of jobs)delete j.n.fresh;
 }
+// a name that follows its line; where lines of different colors share a name it is plain black or white
+function nameTint(g){const all=new Set(g.cells.map(k=>owner(k)?.color).filter(Boolean));return all.size===1?[...all][0]:over(colors.base)}
 function drawNames(c){
   if(labelsDirty)arrange();
   for(const l of labels){
@@ -1736,7 +1771,7 @@ function drawNames(c){
     c.font=t.font;c.textAlign='left';c.textBaseline='alphabetic';c.lineJoin='round';
     const each=f=>t.lines.forEach((s,i)=>f(s,((auto==='left'?-l.w/2:auto==='right'?l.w/2-t.widths[i]:-t.widths[i]/2))/t.z,(-l.h/2+t.cap+i*t.lead)/t.z));
     if(labelStyle.halo){c.strokeStyle=colors.base;c.lineWidth=20;each((s,x,y)=>c.strokeText(s,x,y))}
-    c.fillStyle=labelStyle.color;each((s,x,y)=>c.fillText(s,x,y));
+    c.fillStyle=labelStyle.color==='line'?nameTint(l.g):labelStyle.color;each((s,x,y)=>c.fillText(s,x,y));
     c.restore();
   }
 }
@@ -1831,9 +1866,10 @@ function showNames(){
     $('n-slantrow').hidden=!!g.hub;$('n-slant').checked=!!r.slant;$('n-slantname').textContent='Slant names on '+(r.name.trim()||'this route');
   }
   for(const k of['size','bigSize']){$('n-'+k).value=labelStyle[k];$('no-'+k).textContent=labelStyle[k]+'%'}$('n-weight').value=labelStyle.weight;
-  $('n-color').firstChild.style.background=labelStyle.color;
+  face($('n-color'),'Color',labelStyle.color,nameSwatch());
   for(const k of['caps','halo','big'])$('n-'+k).checked=labelStyle[k];
 }
+const nameSwatch=()=>{const all=[...new Set(routes.map(r=>r.color))].slice(0,3);return all.length>1?`linear-gradient(90deg,${all.map((c,i)=>`${c} ${i*100/all.length}% ${(i+1)*100/all.length}%`).join()})`:all[0]||BLACK};
 const relabel=()=>{keep();showNames();redraw()};
 $('n-text').oninput=()=>{
   const g=chosen&&stationMap.of.get(chosen.cell);if(!g)return;
@@ -1859,7 +1895,7 @@ $('n-slant').onchange=e=>{const r=owner(chosen.cell);r.slant=e.target.checked;fo
 for(const k of['size','bigSize'])$('n-'+k).oninput=e=>{labelStyle[k]=+e.target.value;relabel()};
 $('n-weight').onchange=e=>{labelStyle.weight=+e.target.value;relabel()};
 for(const k of['caps','halo','big'])$('n-'+k).onchange=e=>{labelStyle[k]=e.target.checked;relabel()};
-$('n-color').onclick=()=>openPicker('Name color',labelStyle.color,c=>{labelStyle.color=c;relabel()});
+$('n-color').onclick=()=>openPicker('Name color',labelStyle.color,c=>{labelStyle.color=c;relabel()},nameSwatch());
 $('n-again').onclick=()=>{for(const n of names.values())if(n.mode==='auto')n.spot=null;turns=null;relabel()};
 twice($('n-clear'),'Clear all names?',()=>{names.clear();chosen=null;turns=null;relabel()});
 for(const w of[400,500,600,700])document.fonts?.load(w+' 100px Archivo').then(()=>{labelsDirty=true;redraw()},()=>{});
@@ -2007,16 +2043,27 @@ for(const k in TABS){
 /* ---------- start ---------- */
 const HEX=/^#[\da-f]{6}$/i;
 // a map from this browser or from a file: anything missing or out of range falls back to the default
+// stations from before the inside and the outline were set apart, turned into the same look
+function oldStops(r,q){
+  const ink=r.ink===WHITE?WHITE:BLACK;
+  if(!r.match)return{inside:'color',ink,ring:true,ringColor:ink===BLACK?WHITE:BLACK,ringWidth:10,ringOut:false};
+  const all={...q,inside:'line',ink,ring:false},gap=gapOf(all),on=q.outline&&!(gap&&q.outlineColor===q.color);
+  return{inside:'line',ink,ring:on,ringColor:on?q.outlineColor:'line',ringWidth:on?rim(q)/Math.max(.45,stopSize(q))*100:10,ringOut:on};
+}
 function cleanRoute(r,i){
   const f=fresh(i+1),num=(v,lo,hi,d)=>typeof v==='number'&&v>=lo&&v<=hi?v:d,one=(v,list,d)=>list.includes(v)?v:d;
   const set=(v,re)=>new Set((Array.isArray(v)?v:[]).filter(k=>typeof k==='string'&&re.test(k)));
-  return{id:typeof r.id==='string'?r.id:f.id,name:typeof r.name==='string'?r.name.slice(0,60):f.name,
-    color:HEX.test(r.color)?r.color:f.color,color2:HEX.test(r.color2)?r.color2:f.color2,outlineColor:HEX.test(r.outlineColor)?r.outlineColor:f.outlineColor,
-    style:one(r.style,STYLES.map(x=>x[0]),f.style),shape:one(r.shape,SHAPES.map(x=>x[0]),f.shape),ink:one(r.ink,[BLACK,WHITE],f.ink),
-    width:num(r.width,12.5,100,f.width),outlineWidth:num(r.outlineWidth,4,30,f.outlineWidth),outline:!!r.outline,match:!!r.match,slant:!!r.slant,
+  const paint=(v,d)=>v==='line'||HEX.test(v)?v:d;
+  const q={id:typeof r.id==='string'?r.id:f.id,name:typeof r.name==='string'?r.name.slice(0,60):f.name,
+    color:HEX.test(r.color)?r.color:f.color,color2:HEX.test(r.color2)?r.color2:f.color2,outlineColor:paint(r.outlineColor,f.outlineColor),
+    style:one(r.style,STYLES.map(x=>x[0]),f.style),shape:one(r.shape,SHAPES.map(x=>x[0]),f.shape),
+    width:num(r.width,12.5,100,f.width),outlineWidth:num(r.outlineWidth,4,30,f.outlineWidth),outline:!!r.outline,slant:!!r.slant,
     follow:typeof r.follow==='boolean'?r.follow:'follow'in r||!['square','diamond'].includes(r.shape)?null:false, // older maps keep the look they had
     z:num(r.z,0,1e9,i),text:typeof r.text==='string'?[...r.text].slice(0,3).join(''):'',
+    textColor:paint(r.textColor,'auto'),
     track:set(r.track,/^\d+,\d+,[0-3]$/),dots:set(r.dots,/^\d+,\d+$/),stops:set(r.stops,/^\d+,\d+$/)};
+  return Object.assign(q,!('inside'in r)?oldStops(r,q):{inside:one(r.inside,['line','open','color'],f.inside),ink:HEX.test(r.ink)?r.ink:f.ink,
+    ring:!!r.ring,ringColor:paint(r.ringColor,f.ringColor),ringWidth:num(r.ringWidth,1,100,f.ringWidth),ringOut:!!r.ringOut});
 }
 function usable(s){return!!s&&[s.W,s.H].every(v=>Number.isInteger(v)&&v>=10&&v<=300)&&typeof s.cells==='string'&&s.cells.length===s.W*s.H}
 function setEven(v){even=v;$('even').checked=v;laid=new Map();laidFor=[]}
@@ -2042,7 +2089,7 @@ function take(s){
     if(l.size>=50&&l.size<=250)labelStyle.size=+l.size;
     labelStyle.bigSize=l.bigSize>=50&&l.bigSize<=300?+l.bigSize:labelStyle.size; // maps from before the split keep one size
     if([400,500,600,700].includes(l.weight))labelStyle.weight=l.weight;
-    if(HEX.test(l.color))labelStyle.color=l.color;
+    if(l.color==='line'||HEX.test(l.color))labelStyle.color=l.color;
     for(const k of['caps','halo','big'])if(typeof l[k]==='boolean')labelStyle[k]=l[k];
   }
   picked=null;armed=false;notes=[];looks=LOOKS();

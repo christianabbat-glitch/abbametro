@@ -2394,9 +2394,15 @@ function appStart(){
   getShelf.then(()=>shelve(state()));
   if(!document.querySelector('link[rel=manifest]')||!('serviceWorker'in navigator))return; // only the installable copy has these
   navigator.storage?.persist?.().catch(()=>{});
-  const offer=w=>toast('A new version of AbbaMetro is ready.','Update',()=>{clearTimeout(timer);store();w.postMessage('go')});
-  const had=!!navigator.serviceWorker.controller;let turning=false;
-  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had&&!turning){turning=true;store();location.reload()}});
+  // A new version goes in by itself while nothing has been touched since the app opened; after that it asks first.
+  let touched=false,turning=false;const had=!!navigator.serviceWorker.controller;
+  for(const k of['pointerdown','keydown','wheel'])addEventListener(k,()=>{touched=true},{capture:true,passive:true});
+  const ask=act=>toast('A new version of AbbaMetro is ready.','Update',()=>{clearTimeout(timer);store();turning=true;act()});
+  const offer=w=>{if(touched)ask(()=>w.postMessage('go'));else{turning=true;w.postMessage('go')}};
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{
+    if(!had)return;
+    if(turning||!touched)location.reload();else ask(()=>location.reload()); // updated from another window, with work going on in this one
+  });
   navigator.serviceWorker.register('sw.js').then(r=>{
     if(r.waiting&&had)offer(r.waiting);
     r.addEventListener('updatefound',()=>{const w=r.installing;w.addEventListener('statechange',()=>{if(w.state==='installed'&&navigator.serviceWorker.controller)offer(w)})});

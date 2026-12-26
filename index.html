@@ -223,7 +223,7 @@ details[open]>summary::after{transform:rotate(225deg);margin-top:4px}
   </div>
   <div id="drawing" class="menu" role="tabpanel" aria-labelledby="tab-draw" hidden>
     <p id="none">Add a route in the ROUTES tab or a transfer style in the TRANSFERS tab, then draw it here.</p>
-    <div class="tools pair"><button data-m="track">Draw</button><button data-m="stop">Station</button><button data-m="untrack">Erase</button><label class="check"><input id="d-guide" type="checkbox">Guide</label></div>
+    <div class="tools pair"><button data-m="track" title="Draw (D)" aria-keyshortcuts="d">Draw</button><button data-m="stop" title="Station (S)" aria-keyshortcuts="s">Station</button><button data-m="untrack" title="Erase (E)" aria-keyshortcuts="e">Erase</button><label class="check"><input id="d-guide" type="checkbox">Guide</label></div>
     <div id="d-bar"><button id="d-pick" aria-expanded="false" aria-controls="pens"><canvas></canvas><span></span><svg viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></svg></button><button id="d-dots" aria-expanded="false" aria-controls="d-more" aria-label="Move or clear lines">⋯</button></div>
     <div id="pens" class="kinds" role="group" aria-label="Route or transfer to draw"></div>
     <div id="d-more">
@@ -703,9 +703,10 @@ for(const id of['base','water','parks','erase'])$(id).onclick=()=>{
   else if(id!=='base')pick(tool===id?null:id);
 };
 addEventListener('keydown',e=>{
-  if(e.ctrlKey||e.metaKey||e.altKey||$('picker').open||(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)&&e.target.type!=='checkbox'))return;
+  if(e.ctrlKey||e.metaKey||e.altKey||e.repeat||document.querySelector('dialog[open]')||(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)&&e.target.type!=='checkbox'))return;
   const t=tab==='map'&&{e:'erase',w:'water',p:'parks'}[e.key.toLowerCase()];
-  if(t){e.preventDefault();pick(t)}else if(e.key==='Escape')pick(null);
+  const d=tab==='draw'&&document.querySelector(`[data-m="${{d:'track',s:'stop',e:'untrack'}[e.key.toLowerCase()]}"]`);
+  if(t){e.preventDefault();pick(t)}else if(d){if(!d.disabled&&d.offsetParent){e.preventDefault();pick(d.dataset.m)}}else if(e.key==='Escape')pick(null);
 });
 function resize(w,h){
   const n=new Uint8Array(w*h);

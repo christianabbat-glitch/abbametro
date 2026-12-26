@@ -889,7 +889,73 @@ const edging=r=>{ // never so thick that the inside closes up
 };
 // what is cut out of the line at a stop: the gap around it, or its see-through inside
 const openOf=r=>gapOf(r)||(r.inside==='open'&&r.shape!=='tab'?stopSize(r)-2*edging(r)*slope(r):0);
-const TAB={long:.6,wide:.55};
+const TAB={long:.5,wide:.44,foot:.16,tip:.05};
+// Which way a tab grows, from the directions the track leaves its cell. It goes in the middle of an open side, up or to
+// the right when both sides are open, and on a tight corner outside it, where the line can't swallow it.
+// At the end of a line it grows out of both sides.
+function tabWay(r,cell,m){
+  const a=(m?.get(''+cell)||[]).map(q=>q.split(',').map((v,i)=>v-cell[i])).map(([x,y])=>Math.atan2(y,x)).sort((p,q)=>p-q);
+  const first=(p,q)=>p[1]<-1e-6&&q[1]>-1e-6||Math.abs(p[1])<1e-6&&p[0]>0&&q[1]>-1e-6&&!(Math.abs(q[1])<1e-6&&q[0]>0);
+  if(a.length<2){const t=a.length?a[0]+Math.PI/2:-Math.PI/2,n=[Math.cos(t),Math.sin(t)],o=times(n,-1);return{ways:first(n,o)?[n,o]:[o,n],end:a.length?[-Math.cos(a[0]),-Math.sin(a[0])]:null,face:a[0]||0}}
+  const gaps=a.map((v,i)=>{const by=i<a.length-1?a[i+1]-v:a[0]+2*Math.PI-v,t=v+by/2;return{by,n:[Math.cos(t),Math.sin(t)]}}),wide=gaps.filter(g=>g.by>2.2);
+  return{ways:[wide.length?wide.reduce((p,q)=>first(q.n,p.n)?q:p).n:gaps.reduce((p,q)=>q.by>p.by+.01||q.by>p.by-.01&&first(q.n,p.n)?q:p).n],end:null,face:a[0]};
+}
+// points close together along the line around a station, where its middle really runs
+function around(S,x,y,reach=1.1){
+  const out=[];
+  for(const{pts,loop}of S?.runs||[])for(let i=loop?0:1;i<pts.length;i++){
+    const a=pts[(i+pts.length-1)%pts.length],b=pts[i],L=Math.hypot(b[0]-a[0],b[1]-a[1]);if(!L)continue;
+    const u=[(b[0]-a[0])/L,(b[1]-a[1])/L],at=(x-a[0])*u[0]+(y-a[1])*u[1];
+    if(Math.abs((x-a[0])*u[1]-(y-a[1])*u[0])>reach)continue;
+    for(let t=Math.max(0,at-reach);;t+=.04){const e=Math.min(t,L,at+reach);if(e<0||t>at+reach+.04)break;out.push([a[0]+u[0]*e-x,a[1]+u[1]*e-y]);if(e<t||e===L)break}
+  }
+  return out.length?out:[[0,0]];
+}
+// A tab is part of its line: it starts at the line's real edge, bends and all, and flows out of it with a small curve
+// on each side. In the line's color with no outline of its own, it wears the line's outline.
+function drawTab(c,r,S,x,y,{ways,end,face=0}){
+  const T=r.width/100,o=rim(r),h=T/2-o/2,w=TAB.wide/2,own=edging(r),wear=!own&&r.inside==='line'&&o>0,b=own||(wear?o:0),col=b?tint(r,own?r.ringColor:r.outlineColor):null;
+  const mid=around(S,x,y),far=Math.max(h,w),slide=end?far-w:0;
+  const broken=!['solid','zebra'].includes(r.style);
+  c.save();
+  if(broken&&S?.all){ // a gap in the line here would leave the tab with nothing to grow out of
+    const k=r.text.trim()?.5:.38;c.save();c.translate(x,y);c.rotate(face);c.beginPath();c.rect(-k,-k,2*k,2*k);c.rotate(-face);c.translate(-x,-y);c.clip();
+    c.lineWidth=2*h;c.lineCap='butt';c.lineJoin='round';c.strokeStyle=r.color;c.stroke(S.all);c.restore();
+  }
+  c.translate(x,y);
+  if(end){ // the line stops square, in line with the bar
+    c.save();c.transform(end[0],end[1],-end[1],end[0],0,0);
+    if(o){c.fillStyle=tint(r,r.outlineColor);c.fillRect(0,-h-o,far+o,2*(h+o))}
+    c.fillStyle=r.color;c.fillRect(-.02,-h,far+.02,2*h);c.restore();
+  }
+  for(const n of ways){
+    // from here on, x runs along the line and y out of it
+    const t=end||[-n[1],n[0]],X=t,N=n,near=mid.map(q=>[q[0]*X[0]+q[1]*X[1],q[0]*N[0]+q[1]*N[1]]);
+    const edge=(v,sign=1)=>{if(end)return sign*h;let e=null;for(const[a,d]of near){const k=h*h-(v-a)*(v-a);if(k>=0){const g=d+sign*Math.sqrt(k);if(e===null||sign*g>sign*e)e=g}}return e??0};
+    const list=(a,b,k)=>Array.from({length:k+1},(_,i)=>a+(b-a)*i/k),L=slide-w,R=slide+w,f=mid.length>1?TAB.foot:0,q=TAB.tip;
+    const base=list(L,R,12),top=Math.max(...base.map(v=>edge(v)))+TAB.long;
+    const foot=k=>f-Math.sqrt(Math.max(0,f*f-(f-k)*(f-k))); // height of the curve at k from the side of the tab
+    const curve=(v,k)=>[v,edge(v)+foot(k)];
+    const left=list(f,0,8).map(k=>curve(L-k,k)),right=end?[[R,edge(R)]]:list(0,f,8).map(k=>curve(R+k,k));
+    const trace=deep=>{ // the outline of the tab; deep is how far its base reaches into the line
+      c.moveTo(...left[0]);for(const p of left)c.lineTo(...p);
+      c.lineTo(L,top-q);c.quadraticCurveTo(L,top,L+q,top);c.lineTo(R-q,top);c.quadraticCurveTo(R,top,R,top-q);
+      for(const p of right)c.lineTo(...p);
+      for(const v of list(right[right.length-1][0],left[0][0],16))c.lineTo(v,edge(v)-deep);
+      c.closePath();
+    };
+    c.save();c.transform(X[0],X[1],N[0],N[1],0,0);
+    if(!wear&&r.inside!=='line'&&!broken){c.fillStyle=r.color;c.beginPath();base.forEach(v=>c.lineTo(v,edge(v)));base.slice().reverse().forEach(v=>c.lineTo(v,edge(v)-h));if(r.style!=='zebra')c.fill()}
+    if(b){ // the outline, only where the tab is clear of the line
+      c.save();c.beginPath();const wide=list(L-f-1,R+f+1,48);wide.forEach(v=>c.lineTo(v,Math.abs(v-slide)<w+f+.02?edge(v)-.01:edge(v)));c.lineTo(R+f+1,top+1);c.lineTo(L-f-1,top+1);c.clip();
+      if(r.inside==='open'){c.beginPath();c.rect(L-3,-3,6+R-L,6+top);trace(.05);c.clip('evenodd')}
+      c.beginPath();trace(.05);c.strokeStyle=col;c.lineWidth=2*b;c.lineJoin='round';c.stroke();c.restore();
+    }
+    if(r.inside!=='open'){c.fillStyle=r.inside==='line'?r.color:r.ink;c.beginPath();trace(r.inside==='line'&&r.style!=='zebra'?h*.8:Math.min(.05,T*.12));c.fill()}
+    c.restore();
+  }
+  c.restore();
+}
 // Whether squares and diamonds turn to follow a diagonal line. Until it's picked by hand, squares do and diamonds,
 // which already fit a diagonal, don't.
 const follows=r=>r.shape==='square'?r.follow!==false:r.shape==='diamond'&&r.follow===true;
@@ -910,19 +976,13 @@ function blot(c,k,x,y,s,turn){
 }
 // angle is the direction of the track at the stop, which tabs stick out from. The gap is already cut in the line,
 // except with gap 'cut', which opens it here, and 'show', which paints it for a stop that isn't placed yet.
-function drawStop(c,x,y,angle,r,gap,turn){
+function drawStop(c,x,y,angle,r,gap,turn,S,way){
   const T=r.width/100,k=r.shape;
   const beside=gapOf(r),d=beside||stopSize(r),b=beside?Math.max(.045,d*.1):edging(r),ring=!beside&&b?tint(r,r.ringColor):null,edge=slope(r),hollow=r.inside==='open',hole=openOf(r);
   const fill=r.inside==='color'?r.ink:r.color;
   c.save();c.translate(x,y);
   if(k==='tab'){
-    const len=TAB.long,wide=TAB.wide,in0=T/2-rim(r)/2-.01;
-    c.save();c.rotate(angle);
-    if(ring&&!hollow){c.fillStyle=ring;c.fillRect(-wide/2-b,-in0,wide+2*b,-(T/2-in0+len+b))}
-    else if(ring){c.fillStyle=ring;c.beginPath();c.rect(-wide/2-b,-in0,wide+2*b,-(T/2-in0+len+b));c.rect(-wide/2,-in0,wide,-(T/2-in0+len));c.fill('evenodd')}
-    const root=in0-Math.min(.05,T*.12); // reach a little into the line so no seam shows
-    c.fillStyle=fill;if(!hollow)c.fillRect(-wide/2,-root,wide,-(T/2-root+len));
-    c.restore();
+    c.translate(-x,-y);drawTab(c,r,S,x,y,way||{ways:[[Math.sin(angle),-Math.cos(angle)]],end:null});c.translate(x,y);
   }else{
     const shape=s=>{c.beginPath();blot(c,k,0,0,s,turn);c.fill()};
     if(hole){
@@ -937,13 +997,9 @@ function drawStop(c,x,y,angle,r,gap,turn){
     c.font='700 100px Archivo,Helvetica,Arial,sans-serif';c.textAlign='center';c.textBaseline='alphabetic';
     // centered on the ink of the letters, not their spacing, and never taller than half the stop
     const m=c.measureText(text),L=m.actualBoundingBoxLeft,R=m.actualBoundingBoxRight,w=L+R,h=c.measureText('H').actualBoundingBoxAscent,D=d-2*b;
-    // with tabs the text sits on the line itself: keep it inside at any angle, on a solid patch if the line has gaps
+    // with tabs the text sits on the line itself: keep it inside at any angle
     const band=T-rim(r),cs=Math.abs(Math.cos(angle)),sn=Math.abs(Math.sin(angle));
     const z=k==='tab'?Math.min(band*.64/(w*sn+h*cs),.85/w):k==='square'?Math.min(.52*D/h,.72*D/w,turn?1.12*D/(w+h):9):k==='diamond'?Math.min(.4*D/h,.8*D/(w+h)):Math.min(.5*D/h,.78*D/Math.hypot(w,h));
-    if(k==='tab'&&r.style!=='solid'){
-      const len=z*(w*cs+h*sn)+.16;
-      c.save();c.rotate(angle);c.fillStyle=r.color;c.fillRect(-len/2,-band/2-.01,len,band+.02);c.restore();
-    }
     c.scale(z,z);c.fillStyle=r.textColor!=='auto'?tint(r,r.textColor):k==='tab'?over(r.color):hollow?r.color:over(fill);c.fillText(text,(L-R)/2,h/2);
   }
   c.restore();
@@ -1008,7 +1064,7 @@ function heading(r,cell,m){
   return angle;
 }
 function stopAt(c,r,cell,m,gap){
-  drawStop(c,cell[0]+.5,cell[1]+.5,heading(r,cell,m),r,gap,tilted(r,...cell));
+  drawStop(c,cell[0]+.5,cell[1]+.5,heading(r,cell,m),r,gap,tilted(r,...cell),r.shape==='tab'?pathOf(r):null,r.shape==='tab'?tabWay(r,cell,m):null);
 }
 function settle(r){
   for(const k of r.track)for(const c of ends(k))r.dots.delete(''+c);
@@ -1281,7 +1337,16 @@ function onto(canvas,cellPx,draw){
 }
 
 /* ---------- routes tab ---------- */
-const fresh=n=>({id:Date.now().toString(36)+n,name:'Route '+n,color:'#e1251b',color2:BLACK,style:'solid',width:50,outline:false,outlineColor:BLACK,outlineWidth:12,shape:'small',inside:'color',ink:BLACK,ring:true,ringColor:WHITE,ringWidth:10,text:'',textColor:'auto',track:new Set(),dots:new Set(),stops:new Set(),z:n,slant:false,follow:null});
+const fresh=n=>({id:Date.now().toString(36)+n,name:'Route '+n,color:'#e1251b',color2:BLACK,style:'solid',width:50,outline:false,outlineColor:BLACK,outlineWidth:12,shape:'small',inside:'color',ink:BLACK,ring:true,ringColor:WHITE,ringWidth:10,text:'',textColor:'auto',track:new Set(),dots:new Set(),stops:new Set(),z:n,slant:false,follow:null,tabs:1});
+// a tab starts out as part of its line; picking another shape gives back what was there
+const asTab=r=>r.inside==='color'&&r.ring&&[BLACK,WHITE].includes(r.ink)&&[BLACK,WHITE].includes(r.ringColor)&&r.ink!==r.ringColor?{inside:'line',ring:false}:{};
+const beforeTab=new WeakMap();
+function pickShape(r,v){
+  const was=beforeTab.get(r);beforeTab.delete(r);
+  if(v==='tab'&&r.shape!=='tab'){beforeTab.set(r,{inside:r.inside,ring:r.ring});Object.assign(r,asTab(r))}
+  else if(v!=='tab'&&was&&r.inside==='line'&&!r.ring)Object.assign(r,was);
+  else if(v==='tab'&&was)beforeTab.set(r,was);
+}
 const current=()=>routes.find(r=>r.id===open);
 const buttons=(list,key)=>list.map(([v,n])=>`<button data-k="${key}" data-v="${v}"><canvas></canvas>${n}</button>`).join('');
 const EDITOR=`<label>Name<input id="r-name" type="text" maxlength="60" autocomplete="off"></label>
@@ -1387,7 +1452,7 @@ function wire(r){
   for(const[k,n]of[['outlineColor','Outline color'],['ringColor','Outline color'],['textColor','Text color']])$('r-'+k).onclick=()=>openPicker(n,r[k],c=>set(k,c),r.color);
   $('r-ink').onclick=()=>{const was=r.ink;openPicker('Inside color',r.ink,c=>{if(c==='line'){r.ink=was;set('inside','line')}else set('ink',c)},r.color)};
   $('r-textauto').onclick=()=>set('textColor','auto');$('r-textpick').onclick=()=>{if(r.textColor==='auto')set('textColor',textNow(r))};
-  for(const b of box.querySelectorAll('[data-k]'))b.onclick=()=>{if(b.dataset.k==='shape'&&b.dataset.v!==r.shape)r.follow=null;set(b.dataset.k,b.dataset.v)};
+  for(const b of box.querySelectorAll('[data-k]'))b.onclick=()=>{if(b.dataset.k==='shape'&&b.dataset.v!==r.shape){r.follow=null;pickShape(r,b.dataset.v)}set(b.dataset.k,b.dataset.v)};
   $('r-follow').onchange=e=>set('follow',e.target.checked);
   twice($('r-del'),'Delete this route?',()=>{routes=routes.filter(x=>x!==r);pruneNames();open=null;listRoutes();redraw();keep();$('add').focus()});
   show();
@@ -1396,7 +1461,7 @@ function show(){
   const r=current();if(!r||!$('sample')||tab!=='routes')return;
   const box=$('sample').closest('.route');title(box,r);
   $('o-width').textContent=r.width+'%';$('o-outlineWidth').textContent=r.outlineWidth+'%';
-  $('out').hidden=!r.outline;$('ringed').hidden=!r.ring;$('r-ink').hidden=r.inside!=='color';$('o-ringWidth').textContent=Math.round(r.ringWidth)+'%';
+  $('out').hidden=!r.outline;$('ringed').hidden=!r.ring;$('r-ring').checked=r.ring;$('r-ink').hidden=r.inside!=='color';$('o-ringWidth').textContent=Math.round(r.ringWidth)+'%';
   face($('r-outlineColor'),'Color',r.outlineColor,r.color);face($('r-ringColor'),'Color',r.ringColor,r.color);face($('r-ink'),'Color',r.ink);
   const own=r.textColor!=='auto';$('r-textauto').setAttribute('aria-pressed',!own);$('r-textpick').setAttribute('aria-pressed',own);$('r-textColor').hidden=!own;if(own)face($('r-textColor'),'Text color',r.textColor,r.color);
   $('r-followrow').hidden=r.shape!=='square'&&r.shape!=='diamond';$('r-follow').checked=follows(r);
@@ -1405,7 +1470,7 @@ function show(){
   for(const b of box.querySelectorAll('[data-k]')){
     const k=b.dataset.k,v=b.dataset.v;b.setAttribute('aria-pressed',r[k]===v);
     if(k==='style')onto(b.firstChild,20,(c,w,h)=>{const p=shape([{pts:[[.4,h/2],[w-.4,h/2]]}]);drawLine(c,p,{...r,style:v,width:50,outline:false})});
-    if(k==='shape')onto(b.firstChild,18,(c,w,h)=>{const q={...r,shape:v,width:37.5,outline:false,style:'solid',text:''},y=h/2+(v==='tab'?.25:0);drawLine(c,shape([{pts:[[.4,y],[w-.4,y]]}]),q);drawStop(c,w/2,y,0,q,'cut')});
+    if(k==='shape')onto(b.firstChild,18,(c,w,h)=>{const q={...r,shape:v,width:37.5,outline:false,style:'solid',text:''},y=h/2+(v==='tab'?.25:0),p=shape([{pts:[[.4,y],[w-.4,y]]}]);if(v==='tab'&&r.shape!=='tab')Object.assign(q,asTab(q));drawLine(c,p,q);drawStop(c,w/2,y,0,q,'cut',false,p)});
   }
   // shrink the sample only when a thick line with big stations wouldn't fit
   const T=r.width/100,o=rim(r),side=Math.max(.4,T/2+o/2,(gapOf(r)||stopSize(r))/2)+.05,top=r.shape==='tab'?T/2+TAB.long+edging(r)+.05:side;
@@ -1413,7 +1478,7 @@ function show(){
     const m=w/2,mid=(h+top-side)/2,t=mid-.7,b=mid+.7;
 const z=[[.6,t],[m-.7,t],[m+.7,b],[w-.6,b]],p=shape([{pts:even?soften(z):z}]);
     drawLine(c,p,r);
-    drawStop(c,1.4,t,0,r,'cut');drawStop(c,m,mid,Math.PI/4,r,'cut',follows(r));drawStop(c,w-1.4,b,0,r,'cut');
+    drawStop(c,1.4,t,0,r,'cut',false,p);drawStop(c,m,mid,Math.PI/4,r,'cut',follows(r),p);drawStop(c,w-1.4,b,0,r,'cut',false,p);
   });
 }
 $('add').onclick=()=>{
@@ -1640,7 +1705,7 @@ function obstacles(){
     for(const k of r.stops){
       const c=mid(k),h=hubAt.get(k);
       out.push({a:c,b:c,r:h?h[sizeKey(h)]/200*(h.shape==='square'?1.15:1):m.dot*(r.shape==='square'&&tilted(r,...at(k))?1.3:1)});
-      if(m.tab&&!h){const a=heading(r,at(k),near);out.push({a:c,b:[c[0]+Math.sin(a)*m.tab,c[1]-Math.cos(a)*m.tab],r:.12})}
+      if(m.tab&&!h)for(const n of tabWay(r,at(k),near).ways)out.push({a:c,b:plus(c,times(n,m.tab)),r:.12});
     }
   }
   return out;
@@ -1667,9 +1732,9 @@ function arrange(){
   for(const g of groups){
     const n=names.get(g.key);if(!n?.text.trim())continue;
     const r=owner(g.key),m=marker(r),h=g.hub,slant=r.slant&&!h;
-    const ang=m.tab&&!h?heading(r,at(g.key),neighbors(r)):null,out=ang===null?null:[Math.sin(ang),-Math.cos(ang)];
+    const out=m.tab&&!h?tabWay(r,at(g.key),neighbors(r)).ways:null;
     const point=!h&&r.shape==='square'&&tilted(r,...at(g.key)); // its points reach further than its sides
-    const side=d=>{const[x,y]=DIRS[d];return out?(x*out[0]+y*out[1])/Math.hypot(x,y):0};
+    const side=d=>{const[x,y]=DIRS[d];return out?Math.max(...out.map(n=>x*n[0]+y*n[1]))/Math.hypot(x,y):0};
     g.reach=d=>h?h[sizeKey(h)]/200+(h.outline?h[sizeKey(h)]*h.outlineWidth/2e4:0):out&&side(d)>.5?m.tab:m.R+(point&&!(DIRS[d][0]&&DIRS[d][1])?m.dot*.42:0);
     g.side=side;
     g.pts=g.nodes.map(k=>at(k).map(v=>v+.5));
@@ -2048,8 +2113,9 @@ function cleanRoute(r,i){
     z:num(r.z,0,1e9,i),text:typeof r.text==='string'?[...r.text].slice(0,3).join(''):'',
     textColor:paint(r.textColor,'auto'),
     track:set(r.track,/^\d+,\d+,[0-3]$/),dots:set(r.dots,/^\d+,\d+$/),stops:set(r.stops,/^\d+,\d+$/)};
-  return Object.assign(q,!('inside'in r)?oldStops(r,q):{inside:one(r.inside,['line','open','color'],f.inside),ink:HEX.test(r.ink)?r.ink:f.ink,
+  Object.assign(q,!('inside'in r)?oldStops(r,q):{inside:one(r.inside,['line','open','color'],f.inside),ink:HEX.test(r.ink)?r.ink:f.ink,
     ring:!!r.ring,ringColor:paint(r.ringColor,f.ringColor),ringWidth:num(r.ringWidth,1,100,f.ringWidth)});
+  q.tabs=1;return q.shape==='tab'&&!r.tabs?Object.assign(q,asTab(q)):q; // black and white tabs from before they grew out of the line
 }
 function usable(s){return!!s&&[s.W,s.H].every(v=>Number.isInteger(v)&&v>=10&&v<=300)&&typeof s.cells==='string'&&s.cells.length===s.W*s.H}
 function setEven(v){even=v;$('even').checked=v;laid=new Map();laidFor=[]}
